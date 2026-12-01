@@ -12061,6 +12061,12 @@ body.auth-login-transition .app-wrapper {
     box-shadow: 0 0 0 3px rgba(113, 135, 182, .2);
 }
 
+.login-card--unified .form-group input.is-invalid,
+.login-card--unified .form-group input.is-invalid:focus {
+    border-color: #e35b67;
+    box-shadow: 0 0 0 3px rgba(227, 91, 103, .2);
+}
+
 .login-card--unified .primary-button {
     height: 48px;
     border: 1px solid #405e96;
@@ -12136,6 +12142,11 @@ body.auth-login-transition .app-wrapper {
     color: #d7deea;
 }
 
+.create-account-card--unified .required-indicator {
+    color: #e35b67;
+    font-weight: 700;
+}
+
 .create-account-card--unified .form-control {
     height: 44px;
     border: 1px solid rgba(148, 163, 184, .24);
@@ -12152,6 +12163,12 @@ body.auth-login-transition .app-wrapper {
     border-color: #7187b6;
     background: #111a29;
     box-shadow: 0 0 0 3px rgba(113, 135, 182, .2);
+}
+
+.create-account-card--unified .form-control.is-invalid,
+.create-account-card--unified .form-control.is-invalid:focus {
+    border-color: #e35b67;
+    box-shadow: 0 0 0 3px rgba(227, 91, 103, .2);
 }
 
 .create-account-card--unified .btn-primary {

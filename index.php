@@ -1084,7 +1084,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         $email = trim((string)($payload['email'] ?? ''));
         $displayName = normalizeDisplayName((string)($payload['displayName'] ?? ''));
         $password = (string)($payload['password'] ?? '');
-        if ($name === '' || $email === '' || $displayName === '' || $password === '') {
+        if ($name === '' || $displayName === '' || $password === '') {
             jsonResponse(['success' => false, 'error' => 'All fields are required.'], 400);
         }
         if (!isValidUsername($name)) {
@@ -1093,7 +1093,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         if (strlen($displayName) > 160) {
             jsonResponse(['success' => false, 'error' => 'Display name must be 160 characters or fewer.'], 400);
         }
-        if (strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+        if (strlen($email) > 254 || ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false)) {
             jsonResponse(['success' => false, 'error' => 'Sila masukkan alamat e-mel yang sah.'], 400);
         }
         try {

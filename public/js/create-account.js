@@ -7,6 +7,47 @@ const confirmPasswordInput = document.getElementById("confirmPassword");
 const createAccountButton = document.getElementById("createAccountButton");
 const message = document.getElementById("message");
 const usernameHelp = document.querySelector(".username-help");
+let accountAlertTimer = null;
+
+function setFieldInvalid(input, isInvalid) {
+    input.classList.toggle("is-invalid", isInvalid);
+    if (isInvalid) {
+        input.setAttribute("aria-invalid", "true");
+    } else {
+        input.removeAttribute("aria-invalid");
+    }
+}
+
+function showAccountAlert(text) {
+    let alertBadge = document.querySelector(".signup-alert-badge");
+    if (!alertBadge) {
+        alertBadge = document.createElement("div");
+        alertBadge.className = "save-success-badge is-error signup-alert-badge";
+        alertBadge.setAttribute("role", "alert");
+        alertBadge.setAttribute("aria-live", "assertive");
+        document.body.appendChild(alertBadge);
+    }
+
+    alertBadge.textContent = text;
+    alertBadge.style.top = "20px";
+    window.clearTimeout(accountAlertTimer);
+    alertBadge.classList.remove("is-visible");
+    requestAnimationFrame(() => alertBadge.classList.add("is-visible"));
+    accountAlertTimer = window.setTimeout(
+        () => alertBadge.classList.remove("is-visible"),
+        2400
+    );
+}
+
+[displayNameInput, usernameInput, emailInput, passwordInput, confirmPasswordInput]
+    .forEach(input => {
+        input.addEventListener("input", () => {
+            const isValid = input === displayNameInput
+                ? input.value.trim() !== ""
+                : input.validity.valid;
+            if (isValid) setFieldInvalid(input, false);
+        });
+    });
 
 emailInput.addEventListener("keydown", event => {
     if (/\s/.test(event.key)) {
@@ -67,6 +108,25 @@ form.addEventListener("submit", async event => {
 
     hideMessage();
 
+    const formInputs = [
+        displayNameInput,
+        usernameInput,
+        passwordInput,
+        confirmPasswordInput
+    ];
+    const missingInputs = formInputs.filter(input => {
+        const isMissing = input === displayNameInput
+            ? input.value.trim() === ""
+            : input.value === "";
+        setFieldInvalid(input, isMissing);
+        return isMissing;
+    });
+    if (missingInputs.length > 0) {
+        showAccountAlert("Sila lengkapkan semua ruangan.");
+        missingInputs[0].focus();
+        return;
+    }
+
     const username = usernameInput.value;
     const displayName = displayNameInput.value.trim().toLocaleUpperCase();
     const password = passwordInput.value;
@@ -74,7 +134,7 @@ form.addEventListener("submit", async event => {
 
     const email = emailInput.value.trim();
 
-    if (!email || !username || !displayName || !password) {
+    if (!username || !displayName || !password) {
         showMessage(
             "Sila lengkapkan semua ruangan.",
             "error"
@@ -83,6 +143,7 @@ form.addEventListener("submit", async event => {
     }
 
     if (!/^[a-z0-9._]{1,100}$/.test(username)) {
+        setFieldInvalid(usernameInput, true);
         showMessage(
             "Nama pengguna hanya boleh mengandungi huruf kecil, nombor, titik (.) dan garis bawah (_).",
             "error"
@@ -90,12 +151,14 @@ form.addEventListener("submit", async event => {
         return;
     }
 
-    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (email !== "" && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+        setFieldInvalid(emailInput, true);
         showMessage("Sila masukkan alamat e-mel yang sah.", "error");
         return;
     }
 
     if (password !== confirmPassword) {
+        setFieldInvalid(confirmPasswordInput, true);
         showMessage(
             "Pengesahan kata laluan tidak sepadan.",
             "error"

@@ -8,7 +8,7 @@
     <title>Cipta Profil</title>
 
     <link rel="icon" href="/app.ico" type="image/x-icon">
-    <link rel="stylesheet" href="/css/style.css?v=20261119-59">
+    <link rel="stylesheet" href="/css/style.css?v=20261201-67">
 </head>
 
 <body class="create-account-document">
@@ -39,16 +39,16 @@
                     <p>Cipta profil pengguna Bahagian Pembangunan Asnaf.</p>
                 </div>
 
-                <form id="createAccountForm">
+                <form id="createAccountForm" novalidate>
 
                     <div class="form-group">
-                        <label for="displayName">Nama Pengguna</label>
+                        <label for="displayName">Nama Pengguna <span class="required-indicator" aria-hidden="true">*</span></label>
                         <input type="text" id="displayName" name="displayName" class="form-control"
                             placeholder="Masukkan nama pengguna" required>
                     </div>
 
                     <div class="form-group">
-                        <label for="username">Username
+                        <label for="username">Username <span class="required-indicator" aria-hidden="true">*</span>
                             <small class="username-help" hidden>Huruf kecil, nombor, titik (.) dan garis bawah (_).</small>
                         </label>
 
@@ -60,18 +60,18 @@
                     <div class="form-group">
                         <label for="email">E-mel</label>
                         <input type="email" id="email" name="email" class="form-control" maxlength="254"
-                            placeholder="Masukkan e-mel" autocomplete="email" required>
+                            placeholder="Masukkan e-mel" autocomplete="email">
                     </div>
 
                     <div class="form-group">
-                        <label for="password">Kata Laluan</label>
+                        <label for="password">Kata Laluan <span class="required-indicator" aria-hidden="true">*</span></label>
 
                         <input type="password" id="password" name="password" class="form-control"
                             placeholder="Masukkan kata laluan" autocomplete="new-password" required>
                     </div>
 
                     <div class="form-group">
-                        <label for="confirmPassword">Sahkan Kata Laluan</label>
+                        <label for="confirmPassword">Sahkan Kata Laluan <span class="required-indicator" aria-hidden="true">*</span></label>
 
                         <input type="password" id="confirmPassword" name="confirmPassword" class="form-control"
                             placeholder="Sahkan kata laluan" autocomplete="new-password" required>
@@ -94,7 +94,7 @@
     </div>
 
     <script src="/js/auth-transition.js?v=20261119-9"></script>
-    <script src="/js/create-account.js?v=20261126-7"></script>
+    <script src="/js/create-account.js?v=20261201-10"></script>
 
 </body>
 

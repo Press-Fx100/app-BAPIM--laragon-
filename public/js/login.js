@@ -46,10 +46,44 @@ const loginStatusReturnButton =
 const usernameHelp =
     document.querySelector(".username-help");
 
+let loginAlertTimer = null;
+
+function setLoginInputInvalid(input, isInvalid) {
+    if (!input) return;
+    input.classList.toggle("is-invalid", isInvalid);
+    if (isInvalid) {
+        input.setAttribute("aria-invalid", "true");
+    } else {
+        input.removeAttribute("aria-invalid");
+    }
+}
+
+function showLoginAlert(text) {
+    let alertBadge = document.querySelector(".login-alert-badge");
+    if (!alertBadge) {
+        alertBadge = document.createElement("div");
+        alertBadge.className = "save-success-badge is-error login-alert-badge";
+        alertBadge.setAttribute("role", "alert");
+        alertBadge.setAttribute("aria-live", "assertive");
+        document.body.appendChild(alertBadge);
+    }
+
+    alertBadge.textContent = text;
+    alertBadge.style.top = "20px";
+    window.clearTimeout(loginAlertTimer);
+    alertBadge.classList.remove("is-visible");
+    requestAnimationFrame(() => alertBadge.classList.add("is-visible"));
+    loginAlertTimer = window.setTimeout(
+        () => alertBadge.classList.remove("is-visible"),
+        2400
+    );
+}
+
 let cachedUsers = [];
 
 if (usernameInput) {
     usernameInput.addEventListener("input", () => {
+        const attemptedSpace = /\s/.test(usernameInput.value);
         const caret = usernameInput.selectionStart;
         const valueWithoutSpaces = usernameInput.value.replace(/\s/g, "");
         if (valueWithoutSpaces !== usernameInput.value) {
@@ -60,26 +94,34 @@ if (usernameInput) {
             usernameInput.value = valueWithoutSpaces;
             usernameInput.setSelectionRange(cleanCaret, cleanCaret);
         }
-        if (usernameInput.value.includes("@")) {
-            if (usernameHelp) usernameHelp.hidden = true;
-            return;
+        if (!usernameInput.value.includes("@")) {
+            const value = usernameInput.value.toLowerCase();
+            const username = value.replace(/[^a-z0-9._]/g, "");
+            if (username !== usernameInput.value) {
+                const cleanCaret = value.slice(0, caret ?? value.length).replace(/[^a-z0-9._]/g, "").length;
+                usernameInput.value = username;
+                usernameInput.setSelectionRange(cleanCaret, cleanCaret);
+            }
         }
-        const value = usernameInput.value.toLowerCase();
-        const username = value.replace(/[^a-z0-9._]/g, "");
-        if (username !== usernameInput.value) {
-            const cleanCaret = value.slice(0, caret ?? value.length).replace(/[^a-z0-9._]/g, "").length;
-            usernameInput.value = username;
-            usernameInput.setSelectionRange(cleanCaret, cleanCaret);
+        if (usernameHelp) {
+            if (attemptedSpace) {
+                usernameHelp.hidden = false;
+            } else if (usernameInput.value === "" || usernameInput.value.includes("@")) {
+                usernameHelp.hidden = true;
+            }
+        }
+        if (usernameInput.value !== "") {
+            setLoginInputInvalid(usernameInput, false);
         }
     });
-    if (usernameHelp) {
-        usernameInput.addEventListener("input", () => {
-            usernameHelp.hidden = usernameInput.value.includes("@");
-        });
-        usernameInput.addEventListener("invalid", () => {
-            usernameHelp.hidden = false;
-        });
-    }
+}
+
+if (passwordInput) {
+    passwordInput.addEventListener("input", () => {
+        if (passwordInput.value !== "") {
+            setLoginInputInvalid(passwordInput, false);
+        }
+    });
 }
 
 
@@ -553,26 +595,24 @@ async function handleLogin(event) {
 
     clearMessage();
 
-    const username =
-        usernameInput
-            ? usernameInput.value
-            : "";
+    const username = usernameInput ? usernameInput.value : "";
 
-    const password =
-        passwordInput
-            ? passwordInput.value
-            : "";
+    const password = passwordInput ? passwordInput.value : "";
 
-    if (!username || !password) {
-        showMessage(
-            "Sila masukkan username atau e-mel dan kata laluan.",
-            "error"
-        );
-
+    const missingInputs = [usernameInput, passwordInput].filter(
+        input => input && input.value === ""
+    );
+    [usernameInput, passwordInput].forEach(input => {
+        if (!input) return;
+        setLoginInputInvalid(input, input.value === "");
+    });
+    if (missingInputs.length > 0) {
+        missingInputs[0].focus();
         return;
     }
 
     if (!username.includes("@") && !/^[a-z0-9._]{1,100}$/.test(username)) {
+        setLoginInputInvalid(usernameInput, true);
         showMessage(
             "Username hanya boleh mengandungi huruf kecil, nombor, titik (.) dan garis bawah (_).",
             "error"
@@ -626,11 +666,15 @@ async function handleLogin(event) {
                 `[AUTH] Login failed for ${username}.`
             );
 
-            showMessage(
-                data.error ||
-                "Nama pengguna atau kata laluan tidak sah.",
-                "error"
-            );
+            if (response.status === 401) {
+                showLoginAlert("Nama pengguna atau kata laluan tidak sah.");
+            } else {
+                showMessage(
+                    data.error ||
+                    "Nama pengguna atau kata laluan tidak sah.",
+                    "error"
+                );
+            }
 
             if (loginButton) {
                 loginButton.disabled = false;
