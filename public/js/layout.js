@@ -136,7 +136,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         let refreshFrame = 0;
         let positionFrame = 0;
         const resizeObserver = typeof ResizeObserver === "function"
-            ? new ResizeObserver(scheduleRefresh)
+            ? new ResizeObserver(entries => {
+                entries.forEach(entry => refreshTarget(entry.target));
+            })
             : null;
 
         function scheduleRefresh() {
@@ -267,44 +269,71 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         }
 
+        function refreshTarget(target) {
+            if (!target.isConnected) return;
+            if (
+                target.matches(".custom-scrollbar, .overlay-scrollbar") ||
+                (target.matches(".main-content") && window.innerWidth > 768) ||
+                (target === document.body && target !== document.scrollingElement)
+            ) {
+                return;
+            }
+
+            const style = getComputedStyle(target);
+            const targetRecords = trackedTargets.get(target) || new Map();
+            const canScrollVertically = ["auto", "scroll", "overlay"].includes(style.overflowY)
+                && target.scrollHeight > target.clientHeight + 1;
+            const canScrollHorizontally = ["auto", "scroll", "overlay"].includes(style.overflowX)
+                && target.scrollWidth > target.clientWidth + 1;
+
+            if (canScrollVertically) {
+                const record = targetRecords.get("vertical")
+                    || createTrack(target, "vertical", targetRecords);
+                updateTrack(record);
+            } else {
+                removeTrack(target, "vertical", targetRecords);
+            }
+
+            if (canScrollHorizontally) {
+                const record = targetRecords.get("horizontal")
+                    || createTrack(target, "horizontal", targetRecords);
+                updateTrack(record);
+            } else {
+                removeTrack(target, "horizontal", targetRecords);
+            }
+        }
+
+        function refreshSubtree(root) {
+            if (root.nodeType !== Node.ELEMENT_NODE) return;
+            refreshTarget(root);
+            root.querySelectorAll("*").forEach(refreshTarget);
+        }
+
+        function refreshTrackedAncestors(target) {
+            let ancestor = target.parentElement;
+            while (ancestor) {
+                if (trackedTargets.has(ancestor)) refreshTarget(ancestor);
+                ancestor = ancestor.parentElement;
+            }
+            if (document.scrollingElement) refreshTarget(document.scrollingElement);
+        }
+
+        function detachSubtree(root) {
+            if (root.nodeType !== Node.ELEMENT_NODE) return;
+            [root, ...root.querySelectorAll("*")].forEach(target => {
+                const targetRecords = trackedTargets.get(target);
+                if (!targetRecords) return;
+                [...targetRecords.keys()].forEach(axis => removeTrack(target, axis, targetRecords));
+            });
+        }
+
         function refresh() {
             const elements = new Set(document.querySelectorAll("body *"));
             if (document.scrollingElement) {
                 elements.add(document.scrollingElement);
             }
 
-            elements.forEach(target => {
-                if (
-                    target.matches(".custom-scrollbar, .overlay-scrollbar") ||
-                    (target.matches(".main-content") && window.innerWidth > 768) ||
-                    (target === document.body && target !== document.scrollingElement)
-                ) {
-                    return;
-                }
-
-                const style = getComputedStyle(target);
-                const targetRecords = trackedTargets.get(target) || new Map();
-                const canScrollVertically = ["auto", "scroll", "overlay"].includes(style.overflowY)
-                    && target.scrollHeight > target.clientHeight + 1;
-                const canScrollHorizontally = ["auto", "scroll", "overlay"].includes(style.overflowX)
-                    && target.scrollWidth > target.clientWidth + 1;
-
-                if (canScrollVertically) {
-                    const record = targetRecords.get("vertical")
-                        || createTrack(target, "vertical", targetRecords);
-                    updateTrack(record);
-                } else {
-                    removeTrack(target, "vertical", targetRecords);
-                }
-
-                if (canScrollHorizontally) {
-                    const record = targetRecords.get("horizontal")
-                        || createTrack(target, "horizontal", targetRecords);
-                    updateTrack(record);
-                } else {
-                    removeTrack(target, "horizontal", targetRecords);
-                }
-            });
+            elements.forEach(refreshTarget);
 
             [...trackedTargets.keys()].forEach(target => {
                 if (target.isConnected) return;
@@ -317,13 +346,70 @@ document.addEventListener("DOMContentLoaded", async () => {
         window.addEventListener("resize", scheduleRefresh);
         document.addEventListener("app:page-loaded", scheduleRefresh);
         const mutationObserver = new MutationObserver(records => {
-            if (records.some(record => !record.target.closest?.(".overlay-scrollbar"))) {
-                scheduleRefresh();
-            }
+            const isOverlayTrack = node =>
+                node.nodeType === Node.ELEMENT_NODE &&
+                node.matches(".overlay-scrollbar, .app-overlay-scrollbar");
+            const relevantRecords = records.filter(record => {
+                if (record.target.closest?.(".overlay-scrollbar, .app-overlay-scrollbar")) {
+                    return false;
+                }
+                if (record.type !== "childList") return true;
+                const changedNodes = [...record.addedNodes, ...record.removedNodes];
+                return changedNodes.length === 0 || changedNodes.some(node => !isOverlayTrack(node));
+            });
+            if (!relevantRecords.length) return;
+
+            const sidebarClasses = new Set([
+                "sidebar-collapsed",
+                "sidebar-opening",
+                "sidebar-labels-hidden"
+            ]);
+            const sidebarOnlyChange = window.innerWidth > 768 && relevantRecords.every(record => {
+                if (record.target !== document.body || record.attributeName !== "class") {
+                    return false;
+                }
+
+                const previousClasses = new Set((record.oldValue || "").split(/\s+/).filter(Boolean));
+                const currentClasses = new Set(document.body.classList);
+                const changedClasses = new Set([...previousClasses, ...currentClasses]);
+                return [...changedClasses].every(className =>
+                    previousClasses.has(className) === currentClasses.has(className) ||
+                    sidebarClasses.has(className)
+                );
+            });
+            if (sidebarOnlyChange) return;
+
+            relevantRecords.forEach(record => {
+                if (record.target === document.body) {
+                    scheduleRefresh();
+                    return;
+                }
+
+                if (record.type === "attributes") {
+                    refreshSubtree(record.target);
+                    refreshTrackedAncestors(record.target);
+                    return;
+                }
+
+                if (record.type === "characterData") {
+                    const target = record.target.parentElement;
+                    if (target) {
+                        refreshTarget(target);
+                        refreshTrackedAncestors(target);
+                    }
+                    return;
+                }
+
+                record.removedNodes.forEach(detachSubtree);
+                record.addedNodes.forEach(refreshSubtree);
+                refreshTarget(record.target);
+                refreshTrackedAncestors(record.target);
+            });
         });
         mutationObserver.observe(document.body, {
             attributes: true,
             attributeFilter: ["class", "style"],
+            attributeOldValue: true,
             childList: true,
             characterData: true,
             subtree: true

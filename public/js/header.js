@@ -138,6 +138,7 @@ function setupSidebarToggle() {
     button.dataset.initialized = "true";
     let stateTimer;
     let labelTimer;
+    let isClosing = false;
     const collapsed = localStorage.getItem("sidebarCollapsed") === "true";
 
     document.body.classList.toggle("sidebar-collapsed", collapsed);
@@ -149,11 +150,23 @@ function setupSidebarToggle() {
         const isCollapsed =
             document.body.classList.contains("sidebar-collapsed");
 
+        if (isClosing) {
+            isClosing = false;
+            window.clearTimeout(stateTimer);
+            window.clearTimeout(labelTimer);
+            document.body.classList.remove("sidebar-labels-hidden");
+            localStorage.setItem("sidebarCollapsed", "false");
+            button.setAttribute("aria-expanded", "true");
+            button.setAttribute("aria-label", "Tutup menu");
+            return;
+        }
+
         if (isCollapsed) {
             document.body.classList.add("sidebar-opening");
             document.body.classList.add("sidebar-labels-hidden");
             document.body.offsetWidth;
             document.body.classList.remove("sidebar-collapsed");
+            isClosing = false;
             localStorage.setItem("sidebarCollapsed", "false");
             button.setAttribute("aria-expanded", "true");
             button.setAttribute("aria-label", "Tutup menu");
@@ -167,21 +180,19 @@ function setupSidebarToggle() {
         }
 
         document.body.classList.add("sidebar-labels-hidden");
+        document.body.classList.remove("sidebar-opening");
+        localStorage.setItem("sidebarCollapsed", "true");
         button.setAttribute("aria-expanded", "false");
         button.setAttribute("aria-label", "Buka menu");
 
         window.clearTimeout(stateTimer);
         window.clearTimeout(labelTimer);
+        isClosing = true;
         stateTimer = window.setTimeout(() => {
-            if (
-                document.body.classList.contains("sidebar-labels-hidden") &&
-                !document.body.classList.contains("sidebar-collapsed")
-            ) {
-                document.body.classList.add("sidebar-collapsed");
-                localStorage.setItem("sidebarCollapsed", "true");
-            }
+            if (!isClosing) return;
+            document.body.classList.add("sidebar-collapsed");
+            isClosing = false;
         }, 120);
-
         labelTimer = window.setTimeout(() => {
             document.body.classList.remove("sidebar-labels-hidden");
         }, 380);
