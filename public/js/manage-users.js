@@ -440,6 +440,39 @@ function initializeUserManagement() {
         filterButton.closest(".managed-users-list-card").classList.toggle("filter-menu-open", isOpen);
     }
 
+    async function reviewPendingUser(user, accept) {
+        if (!accept && !await window.confirmBpaAction({
+            titleText: "Tolak permohonan pengguna?",
+            messageText: `Akaun ${user.username} akan ditolak dan dinyahaktifkan. Akaun kekal dalam senarai.`,
+            confirmText: "Tolak permohonan"
+        })) return;
+
+        clearMessage();
+        try {
+            await request(`/api/admin/users/${encodeURIComponent(user.id)}`, {
+                method: "PUT",
+                body: JSON.stringify({
+                    csrfToken: form.dataset.csrfToken,
+                    displayName: user.displayName,
+                    accessLevel: user.accessLevel,
+                    permissions: user.permissions,
+                    active: accept,
+                    rejectPending: !accept
+                })
+            });
+            showMessage(
+                accept
+                    ? `Akaun ${user.username} berjaya diluluskan.`
+                    : `Permohonan ${user.username} ditolak dan akaun dinyahaktifkan.`,
+                "success"
+            );
+            await loadUsers();
+        } catch (error) {
+            console.error("Pending user decision error:", error);
+            showMessage(error.message);
+        }
+    }
+
     function renderUsers() {
         usersBody.replaceChildren();
         const query = searchInput.value.trim().toLocaleLowerCase();
@@ -458,6 +491,7 @@ function initializeUserManagement() {
 
         filteredUsers.forEach(user => {
             const level = Number(user.accessLevel);
+            const isPending = Number(user.approvalStatus) === 0;
             const accessDetails = {
                 0: { label: "Dev", icon: "bi-code-slash" },
                 1: { label: "Admin", icon: "bi-shield-lock" },
@@ -497,9 +531,9 @@ function initializeUserManagement() {
             statusIcons.className = "managed-user-list-status-icons";
             if (Number(user.active) === 1) {
                 statusIcons.appendChild(accessIcon);
-            } else {
+            } else if (!isPending) {
                 const inactiveIcon = document.createElement("i");
-                inactiveIcon.className = `bi ${Number(user.approvalStatus) === 0 ? "bi-hourglass-split" : "bi-person-x-fill"} managed-user-inactive-icon`;
+                inactiveIcon.className = "bi bi-person-x-fill managed-user-inactive-icon";
                 inactiveIcon.title = inactiveDescription.charAt(0).toUpperCase() + inactiveDescription.slice(1);
                 inactiveIcon.setAttribute("aria-hidden", "true");
                 statusIcons.appendChild(inactiveIcon);
@@ -510,9 +544,30 @@ function initializeUserManagement() {
             profileIcon.style.backgroundColor = window.getUserColorBackground(usernameColor);
             profileIcon.style.color = window.getUserColorText(usernameColor);
             profileIcon.setAttribute("aria-hidden", "true");
-            item.append(profileIcon, userDetails, statusIcons);
+            item.append(profileIcon, userDetails);
+            if (statusIcons.childElementCount) item.appendChild(statusIcons);
             item.addEventListener("click", () => beginEdit(user));
             row.appendChild(item);
+            if (isPending) {
+                row.classList.add("has-approval-actions");
+                const approvalActions = document.createElement("div");
+                approvalActions.className = "managed-user-approval-actions";
+                [
+                    { accept: true, icon: "bi-check-lg", label: "Luluskan" },
+                    { accept: false, icon: "bi-x-lg", label: "Tolak" }
+                ].forEach(action => {
+                    const button = document.createElement("button");
+                    button.type = "button";
+                    button.className = `managed-user-approval-action ${action.accept ? "is-accept" : "is-reject"}`;
+                    button.disabled = !canManageTarget(user);
+                    button.title = `${action.label} akaun ${user.username}`;
+                    button.setAttribute("aria-label", `${action.label} akaun ${user.username}`);
+                    button.innerHTML = `<i class="bi ${action.icon}" aria-hidden="true"></i>`;
+                    button.addEventListener("click", () => reviewPendingUser(user, action.accept));
+                    approvalActions.appendChild(button);
+                });
+                row.appendChild(approvalActions);
+            }
             usersBody.appendChild(row);
         });
     }
@@ -634,7 +689,13 @@ function initializeUserManagement() {
                 const dateTime = createdAt.match(/^(\d{4}-\d{2}-\d{2})\s+(.+)$/);
                 const badgeStyle = getManagedActivityUserBadgeStyle(username);
                 const columnName = String(activity.column_name ?? "").trim();
-                const datasetText = columnName || "Pengurusan Pengguna";
+                const datasetText = columnName && columnName.toLocaleLowerCase() !== "pengurusan pengguna"
+                    ? columnName
+                    : ({
+                        user_add: "Akaun Pengguna",
+                        user_update: "Maklumat Akaun",
+                        user_delete: "Status Akaun"
+                    })[String(activity.action ?? "").trim().toLowerCase()] || "—";
                 const dateLabel = dateTime
                     ? new Date(`${dateTime[1]}T00:00:00`).toLocaleDateString("ms-MY", {
                         day: "numeric",
@@ -660,7 +721,7 @@ function initializeUserManagement() {
                         <span class="audit-action ${action.className}">${escapeActivityHtml(action.label) || "—"}</span>
                     </div>
                     <div class="audit-activity-cell audit-activity-where">
-                        <span class="audit-activity-cell-label">Lokasi</span>
+                        <span class="audit-activity-cell-label">Pada</span>
                         <span class="audit-activity-dataset" title="${escapeActivityHtml(datasetText)}">${escapeActivityHtml(datasetText)}</span>
                     </div>
                     <div class="audit-activity-cell audit-activity-change-cell">

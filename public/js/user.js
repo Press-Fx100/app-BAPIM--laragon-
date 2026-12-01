@@ -725,7 +725,7 @@ function renderTable() {
                     <span class="audit-action ${actionClass}">${action || "—"}</span>
                 </div>
                 <div class="audit-activity-cell audit-activity-where">
-                    <span class="audit-activity-cell-label">Lokasi</span>
+                    <span class="audit-activity-cell-label">Pada</span>
                     <span class="audit-activity-dataset" title="${escapeHTML(datasetText)}">${escapeHTML(datasetText)}</span>
                     <span class="audit-activity-location" title="${escapeHTML(locationText)}">${escapeHTML(locationText)}</span>
                 </div>

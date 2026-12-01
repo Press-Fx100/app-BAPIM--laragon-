@@ -525,6 +525,7 @@ async function loadCurrentUser() {
             const color = window.getInverseTextAverageColor(data.username);
             userIcon.style.backgroundColor = getUserColorBackground(color);
             userIcon.style.color = getUserColorText(color);
+            userIcon.hidden = false;
         }
 
     } catch (error) {

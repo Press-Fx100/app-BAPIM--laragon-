@@ -675,7 +675,7 @@ function recordActivity(PDO $pdo, string $username, ?int $datasetId, ?string $da
     $statement->execute([$username, $datasetId, $datasetName, $action, $rowId, $column, $oldValue, $newValue, $progress]);
 }
 
-function recordAppAction(PDO $pdo, string $username, string $action, string $module, string $target): void
+function recordAppAction(PDO $pdo, string $username, string $action, string $module, string $target, ?string $changePart = null): void
 {
     recordActivity(
         $pdo,
@@ -684,7 +684,7 @@ function recordAppAction(PDO $pdo, string $username, string $action, string $mod
         $target,
         $action,
         null,
-        $module,
+        $changePart ?? $module,
         null,
         $target
     );
@@ -1226,14 +1226,14 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             }
             throw $error;
         }
-        recordAppAction($pdo, $manager['username'], 'user_add', 'Pengurusan Pengguna', $displayName);
+        recordAppAction($pdo, $manager['username'], 'user_add', 'Pengurusan Pengguna', $displayName, 'Akaun pengguna');
         jsonResponse(['success' => true, 'id' => (int)$pdo->lastInsertId()], 201);
     }
     if (preg_match('#^/api/admin/users/(\d+)$#', $path, $matches) && $method === 'PUT') {
         $manager = requirePageCapability($pdo, 'manageUsers', true);
         requireCsrfToken($payload);
         $targetId = (int)$matches[1];
-        $statement = $pdo->prepare('SELECT id, username, email, unit, active, approval_status, access_level, page_permissions FROM users WHERE id = ? LIMIT 1');
+        $statement = $pdo->prepare('SELECT id, username, display_name, email, unit, active, approval_status, access_level, page_permissions FROM users WHERE id = ? LIMIT 1');
         $statement->execute([$targetId]);
         $target = $statement->fetch();
         if (!$target) {
@@ -1266,10 +1266,11 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         if ($accessLevel === false || $accessLevel < 0 || $accessLevel > 3 || ($accessLevel === 0 && (int)$manager['access_level'] !== 0)) {
             jsonResponse(['success' => false, 'error' => 'You are not allowed to assign that access level.'], 403);
         }
+        $originalPermissions = userPagePermissions($target);
         $permissions = normalizeSubmittedPagePermissions(
             $payload['permissions'] ?? null,
             $accessLevel,
-            userPagePermissions($target),
+            $originalPermissions,
             $unit
         );
         if ($accessLevel !== 0) {
@@ -1288,7 +1289,14 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         if ($active === null) {
             jsonResponse(['success' => false, 'error' => 'User status is invalid.'], 400);
         }
-        $approvalStatus = $active ? 1 : (int)$target['approval_status'];
+        $rejectPending = filter_var($payload['rejectPending'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        if ($rejectPending === null) {
+            jsonResponse(['success' => false, 'error' => 'Pending account decision is invalid.'], 400);
+        }
+        if ($rejectPending && ((int)$target['approval_status'] !== 0 || $active)) {
+            jsonResponse(['success' => false, 'error' => 'Only pending inactive accounts can be rejected.'], 400);
+        }
+        $approvalStatus = $active || $rejectPending ? 1 : (int)$target['approval_status'];
         if (!$active && (int)$target['id'] === (int)$manager['id']) {
             jsonResponse(['success' => false, 'error' => 'You cannot deactivate your own account.'], 400);
         }
@@ -1301,6 +1309,35 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 jsonResponse(['success' => false, 'error' => 'At least one active dev account must remain.'], 400);
             }
         }
+        $changedParts = [];
+        if ($newUsername !== (string)$target['username']) {
+            $changedParts[] = 'Username';
+        }
+        if ($displayName !== (string)$target['display_name']) {
+            $changedParts[] = 'Nama Pengguna';
+        }
+        if ($email !== (string)$target['email']) {
+            $changedParts[] = 'E-mel';
+        }
+        if ($unit !== (string)$target['unit']) {
+            $changedParts[] = 'Unit';
+        }
+        if ((int)$active !== (int)$target['active']) {
+            $changedParts[] = 'Status Akaun';
+        }
+        if ($approvalStatus !== (int)$target['approval_status']) {
+            $changedParts[] = 'Status Kelulusan';
+        }
+        if ($accessLevel !== (int)$target['access_level']) {
+            $changedParts[] = 'Tahap Akses';
+        }
+        if ($permissions != $originalPermissions) {
+            $changedParts[] = 'Kebenaran Halaman';
+        }
+        if ($password !== '') {
+            $changedParts[] = 'Kata Laluan';
+        }
+        $changePartLabel = $changedParts ? implode(' · ', $changedParts) : 'Maklumat Akaun';
         $encodedPermissions = json_encode($permissions, JSON_THROW_ON_ERROR);
         try {
             $pdo->beginTransaction();
@@ -1335,7 +1372,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         if ((int)$target['id'] === (int)$manager['id'] && $usernameChanged) {
             $_SESSION['username'] = $newUsername;
         }
-        recordAppAction($pdo, $manager['username'], 'user_update', 'Pengurusan Pengguna', $displayName);
+        recordAppAction($pdo, $manager['username'], 'user_update', 'Pengurusan Pengguna', $displayName, $changePartLabel);
         jsonResponse(['success' => true, 'username' => $newUsername, 'email' => $email, 'unit' => $unit]);
     }
     if (preg_match('#^/api/admin/users/(\d+)$#', $path, $matches) && $method === 'DELETE') {
@@ -1362,7 +1399,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         }
         $statement = $pdo->prepare('UPDATE users SET active = 0 WHERE id = ?');
         $statement->execute([$targetId]);
-        recordAppAction($pdo, $manager['username'], 'user_delete', 'Pengurusan Pengguna', $target['username']);
+        recordAppAction($pdo, $manager['username'], 'user_delete', 'Pengurusan Pengguna', $target['username'], 'Status akaun');
         jsonResponse(['success' => true]);
     }
 
