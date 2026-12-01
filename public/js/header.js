@@ -8,6 +8,7 @@ async function initHeader() {
 
 window.appCurrentUser = window.appCurrentUser || null;
 document.addEventListener("app:page-loaded", updatePageInfo);
+window.addEventListener("app:users-updated", updatePendingApprovalIndicators);
 
 function canAccessAppPage(page) {
     const user = window.appCurrentUser;
@@ -518,6 +519,7 @@ async function loadCurrentUser() {
             permissions: data.permissions || {}
         };
         applyAppPermissions();
+        updatePendingApprovalIndicators();
 
         if (userIcon) {
             const color = window.getInverseTextAverageColor(data.username);
@@ -545,6 +547,39 @@ async function loadCurrentUser() {
                     : "/log-masuk"
             );
         }
+    }
+}
+
+async function updatePendingApprovalIndicators() {
+    const headerIndicator = document.getElementById("headerPendingApprovalDot");
+    const menuIndicator = document.getElementById("manageUsersPendingApprovalDot");
+    if (!headerIndicator || !menuIndicator) return;
+
+    if (Number(window.appCurrentUser?.accessLevel ?? 2) > 1) {
+        headerIndicator.hidden = true;
+        menuIndicator.hidden = true;
+        return;
+    }
+
+    try {
+        const response = await fetch("/api/admin/users/pending-count", {
+            method: "GET",
+            cache: "no-store"
+        });
+        if (!response.ok) {
+            throw new Error(`Pending account count request failed (HTTP ${response.status}).`);
+        }
+
+        const data = await response.json();
+        if (!data.success || !Number.isInteger(Number(data.pendingCount))) {
+            throw new Error("Pending account count response is invalid.");
+        }
+
+        const hasPendingUsers = Number(data.pendingCount) > 0;
+        headerIndicator.hidden = !hasPendingUsers;
+        menuIndicator.hidden = !hasPendingUsers;
+    } catch (error) {
+        console.error("Failed to load pending account indicators:", error);
     }
 }
 

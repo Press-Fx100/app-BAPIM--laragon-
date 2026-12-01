@@ -754,6 +754,7 @@ function initializeUserManagement() {
         try {
             const data = await request("/api/admin/users");
             users = data.users;
+            window.dispatchEvent(new Event("app:users-updated"));
             renderUsers();
         } catch (error) {
             console.error("User list loading error:", error);

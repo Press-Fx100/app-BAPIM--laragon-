@@ -1140,9 +1140,14 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         $users = $pdo->query('SELECT username, display_name AS displayName FROM users WHERE active = 1 ORDER BY display_name')->fetchAll();
         jsonResponse(['success' => true, 'users' => $users]);
     }
+    if ($path === '/api/admin/users/pending-count' && $method === 'GET') {
+        requireUserManagementAccess($pdo);
+        $pendingCount = (int)$pdo->query('SELECT COUNT(*) FROM users WHERE approval_status = 0')->fetchColumn();
+        jsonResponse(['success' => true, 'pendingCount' => $pendingCount]);
+    }
     if ($path === '/api/admin/users' && $method === 'GET') {
         requirePageCapability($pdo, 'manageUsers');
-        $users = $pdo->query('SELECT id, username, display_name AS displayName, email, unit, active, approval_status AS approvalStatus, access_level AS accessLevel, page_permissions AS pagePermissions, created_at AS createdAt FROM users ORDER BY active DESC, display_name, username')->fetchAll();
+        $users = $pdo->query('SELECT id, username, display_name AS displayName, email, unit, active, approval_status AS approvalStatus, access_level AS accessLevel, page_permissions AS pagePermissions, created_at AS createdAt FROM users ORDER BY approval_status ASC, active DESC, display_name, username')->fetchAll();
         foreach ($users as &$managedUser) {
             $managedUser['accessLevel'] = (int)$managedUser['accessLevel'];
             $managedUser['permissions'] = userPagePermissions([

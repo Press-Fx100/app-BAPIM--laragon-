@@ -1367,6 +1367,7 @@ body {
 }
 
 .user-dropdown-button {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -1377,6 +1378,30 @@ body {
     cursor: pointer;
     text-align: left;
     transition: background 0.15s ease;
+}
+
+.pending-approval-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    flex: 0 0 9px;
+    border-radius: 50%;
+    background: #dc3545;
+    box-shadow: 0 0 0 2px #fff;
+}
+
+.pending-approval-dot[hidden] {
+    display: none;
+}
+
+.user-dropdown-button > .pending-approval-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+}
+
+.dropdown-item .pending-approval-dot {
+    margin-left: auto;
 }
 
 .user-dropdown-button:hover {

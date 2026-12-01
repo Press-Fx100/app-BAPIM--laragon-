@@ -197,11 +197,6 @@ form.addEventListener("submit", async event => {
             return;
         }
 
-        showMessage(
-            "Profil berjaya dicipta. Menunggu kelulusan admin...",
-            "success"
-        );
-
         window.location.replace(
             typeof window.appUrl === "function"
                 ? window.appUrl("/log-masuk?status=pending")
