@@ -767,7 +767,11 @@ async function revealInitialPage() {
     const bpaDashboardRoot = appPathname(window.location.pathname) === "/bpa/dashboard"
         ? pageContent.querySelector(".bpa-dashboard-content")
         : null;
-    if (bpaDashboardRoot) animateBpaDashboardEntry(bpaDashboardRoot);
+    if (bpaDashboardRoot) {
+        animateBpaDashboardEntry(bpaDashboardRoot);
+    } else {
+        animatePageEntry(pageContent);
+    }
     await finishPageLoading(true);
 }
 
@@ -1307,13 +1311,11 @@ function initializeBpaProgramListSwitcher() {
 }
 
 async function loadBpaProgramList(unit, parameters, request = {}) {
-    const pathname = unit === "BPA"
-        ? "/bpa/laporan/program_list"
-        : `/bpa/${unit.toLowerCase()}/program_list`;
-    const url = new URL(window.appUrl(pathname), window.location.origin);
+    const url = new URL(window.appUrl("/bpa/laporan/program_list"), window.location.origin);
     parameters.forEach((value, key) => {
         if (key !== "unit") url.searchParams.append(key, value);
     });
+    if (unit !== "BPA") url.searchParams.set("unit", unit);
 
     const headers = { "X-BPA-PROGRAM-LIST-UNIT": unit };
     const response = await fetch(url.href, {

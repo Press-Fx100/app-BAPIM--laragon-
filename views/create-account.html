@@ -8,7 +8,19 @@
     <title>Cipta Profil</title>
 
     <link rel="icon" href="/app.ico" type="image/x-icon">
-    <link rel="stylesheet" href="/css/style.css?v=20261201-67">
+    <script>
+        try {
+            const transitionTarget = sessionStorage.getItem("authPageTransitionTarget");
+            sessionStorage.removeItem("authPageTransitionTarget");
+            const currentTarget = `${window.location.pathname}${window.location.search}`;
+            if (transitionTarget === currentTarget) {
+                document.documentElement.classList.add("auth-form-transition-enter");
+            }
+        } catch (error) {
+            console.error("Could not restore the authentication transition state:", error);
+        }
+    </script>
+    <link rel="stylesheet" href="/css/style.css?v=20261201-88">
 </head>
 
 <body class="create-account-document">
@@ -93,8 +105,8 @@
 
     </div>
 
-    <script src="/js/auth-transition.js?v=20261119-9"></script>
-    <script src="/js/create-account.js?v=20261201-11"></script>
+    <script src="/js/auth-transition.js?v=20261201-28"></script>
+    <script src="/js/create-account.js?v=20261201-12"></script>
 
 </body>
 

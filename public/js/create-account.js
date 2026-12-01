@@ -197,11 +197,20 @@ form.addEventListener("submit", async event => {
             return;
         }
 
-        window.location.replace(
-            typeof window.appUrl === "function"
-                ? window.appUrl("/log-masuk?status=pending")
-                : "/log-masuk?status=pending"
-        );
+        const pendingUrl = typeof window.appUrl === "function"
+            ? window.appUrl("/log-masuk?status=pending")
+            : "/log-masuk?status=pending";
+        if (typeof window.transitionToPendingApproval === "function") {
+            try {
+                await window.transitionToPendingApproval(pendingUrl);
+            } catch (transitionError) {
+                console.error("Could not animate the pending approval transition:", transitionError);
+                window.location.replace(pendingUrl);
+            }
+        } else {
+            window.location.replace(pendingUrl);
+        }
+        return;
 
     } catch (error) {
         console.error(error);

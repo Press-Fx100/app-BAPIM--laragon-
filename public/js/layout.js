@@ -332,7 +332,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     try {
-        if (sidebarContainer) {
+        if (sidebarContainer && sidebarContainer.innerHTML.trim() === "") {
             const response =
                 await fetch("/sidebar", {
                     headers: { "X-App-Component": "true" }
@@ -346,10 +346,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             sidebarContainer.innerHTML =
                 await response.text();
-            initAppUpdateButton();
         }
+        initAppUpdateButton();
 
-        if (headerContainer) {
+        if (headerContainer && headerContainer.innerHTML.trim() === "") {
             const response =
                 await fetch("/header", {
                     headers: { "X-App-Component": "true" }
@@ -363,10 +363,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             headerContainer.innerHTML =
                 await response.text();
-
-            if (typeof window.initHeader === "function") {
-                await window.initHeader();
-            }
+        }
+        if (headerContainer && typeof window.initHeader === "function") {
+            await window.initHeader();
         }
 
         document.dispatchEvent(new Event("layout:ready"));

@@ -552,6 +552,169 @@ function appCsrfToken(): string
     return $_SESSION['app_csrf_token'];
 }
 
+function getUserAvatarInlineStyle(string $username): string
+{
+    $letters = array_values(array_filter(
+        str_split(strtoupper($username)),
+        static fn(string $character): bool => $character >= 'A' && $character <= 'Z'
+    ));
+    if ($letters === []) {
+        $color = [128, 128, 128];
+    } else {
+        $letterColors = array_map(static function (string $character): array {
+            $alphabetIndex = ord($character) - 65;
+            $colorIndex = $alphabetIndex <= 12
+                ? $alphabetIndex * 2
+                : (25 - $alphabetIndex) * 2 + 1;
+            $hue = $colorIndex / 26 * 6;
+            $sector = (int)floor($hue);
+            $fraction = $hue - $sector;
+            $descending = (int)round(255 * (1 - $fraction));
+            $ascending = (int)round(255 * $fraction);
+            return [
+                [255, $ascending, 0],
+                [$descending, 255, 0],
+                [0, 255, $ascending],
+                [0, $descending, 255],
+                [$ascending, 0, 255],
+                [255, 0, $descending],
+            ][$sector];
+        }, $letters);
+
+        $color = $letterColors[0];
+        if (count($letterColors) > 1) {
+            foreach ($color as $index => $channel) {
+                $hintAverage = array_sum(array_column(array_slice($letterColors, 1), $index))
+                    / (count($letterColors) - 1);
+                $color[$index] = (int)round($channel * 0.8 + $hintAverage * 0.2);
+            }
+        }
+    }
+
+    $inverse = array_map(static fn(int $channel): int => 255 - $channel, $color);
+    $background = array_map(
+        static fn(int $channel): int => (int)round($channel + (255 - $channel) * 0.85),
+        $inverse
+    );
+    $text = array_map(static fn(int $channel): int => (int)round($channel * 0.72), $inverse);
+    $toHex = static fn(array $channels): string => '#' . implode('', array_map(
+        static fn(int $channel): string => str_pad(strtoupper(dechex($channel)), 2, '0', STR_PAD_LEFT),
+        $channels
+    ));
+
+    return 'background-color:' . $toHex($background) . ';color:' . $toHex($text) . ';';
+}
+
+function injectDashboardLayoutComponents(string $html, string $basePath, ?array $user): string
+{
+    $sidebarPlaceholder = '<div id="sidebar"></div>';
+    $headerPlaceholder = '<div id="header"></div>';
+    $hasSidebar = str_contains($html, $sidebarPlaceholder);
+    $hasHeader = str_contains($html, $headerPlaceholder);
+    if (!$hasSidebar && !$hasHeader) {
+        return $html;
+    }
+    if (!$hasSidebar || !$hasHeader) {
+        throw new RuntimeException('The application shell is missing a layout component placeholder.');
+    }
+    if (!$user) {
+        throw new RuntimeException('An authenticated user is required to render the application header.');
+    }
+
+    $sidebarHtml = file_get_contents(__DIR__ . '/views/components/sidebar.html');
+    $headerHtml = file_get_contents(__DIR__ . '/views/components/header.html');
+    if ($sidebarHtml === false || $headerHtml === false) {
+        throw new RuntimeException('Could not read the application layout components.');
+    }
+
+    $sidebarHtml = str_replace(
+        '__APP_CSRF_TOKEN__',
+        htmlspecialchars(appCsrfToken(), ENT_QUOTES, 'UTF-8'),
+        $sidebarHtml
+    );
+    if ((int)($user['access_level'] ?? -1) === 0) {
+        $sidebarHtml = str_replace(
+            'aria-label="Semak kemas kini aplikasi" hidden>',
+            'aria-label="Semak kemas kini aplikasi">',
+            $sidebarHtml,
+            $updateButtonCount
+        );
+        if ($updateButtonCount !== 1) {
+            throw new RuntimeException('The application update button placeholder is invalid.');
+        }
+    }
+
+    $username = (string)($user['username'] ?? '');
+    $displayName = normalizeDisplayName((string)($user['display_name'] ?? ''));
+    if ($username === '') {
+        throw new RuntimeException('The authenticated user is missing a username.');
+    }
+    if ($displayName === '') {
+        $displayName = $username;
+    }
+    $headerHtml = str_replace(
+        '<div class="user-display-name" id="userDisplayName"></div>',
+        '<div class="user-display-name" id="userDisplayName">'
+            . htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8')
+            . '</div>',
+        $headerHtml,
+        $displayNameCount
+    );
+    $headerHtml = str_replace(
+        '<div class="user-username" id="userName"></div>',
+        '<div class="user-username" id="userName">'
+            . htmlspecialchars($username, ENT_QUOTES, 'UTF-8')
+            . '</div>',
+        $headerHtml,
+        $usernameCount
+    );
+    $headerHtml = str_replace(
+        '<div class="user-avatar" id="userIcon" hidden>',
+        '<div class="user-avatar" id="userIcon" style="'
+            . htmlspecialchars(getUserAvatarInlineStyle($username), ENT_QUOTES, 'UTF-8')
+            . '">',
+        $headerHtml,
+        $avatarCount
+    );
+    if ($displayNameCount !== 1 || $usernameCount !== 1 || $avatarCount !== 1) {
+        throw new RuntimeException('The application header user placeholders are invalid.');
+    }
+
+    $rewriteComponentUrls = static function (string $markup) use ($basePath): string {
+        $rewritten = preg_replace_callback(
+            '~(\b(?:href|src|action)\s*=\s*)(["\'])/(?!/)([^"\']*)\2~i',
+            static function (array $match) use ($basePath): string {
+                $urlPath = $match[3];
+                $basePathPrefix = ltrim($basePath, '/');
+                if (
+                    $basePathPrefix !== ''
+                    && ($urlPath === $basePathPrefix || str_starts_with($urlPath, $basePathPrefix . '/'))
+                ) {
+                    return $match[0];
+                }
+
+                return $match[1] . $match[2] . $basePath . '/' . $urlPath . $match[2];
+            },
+            $markup
+        );
+        if ($rewritten === null) {
+            throw new RuntimeException('Could not rewrite application layout component URLs.');
+        }
+
+        return $rewritten;
+    };
+    $sidebarHtml = $rewriteComponentUrls($sidebarHtml);
+    $headerHtml = $rewriteComponentUrls($headerHtml);
+
+    $html = str_replace($sidebarPlaceholder, '<div id="sidebar">' . $sidebarHtml . '</div>', $html, $sidebarCount);
+    $html = str_replace($headerPlaceholder, '<div id="header">' . $headerHtml . '</div>', $html, $headerCount);
+    if ($sidebarCount !== 1 || $headerCount !== 1) {
+        throw new RuntimeException('The application layout placeholders are invalid.');
+    }
+
+    return $html;
+}
+
 function csvRowsFromFile(string $path): array
 {
     $handle = fopen($path, 'rb');
@@ -1177,7 +1340,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 activity.new_value,
                 activity.created_at
             FROM user_activity AS activity
-            WHERE LOWER(TRIM(activity.action)) IN ('user_add', 'user_update', 'user_delete')
+            WHERE LOWER(TRIM(activity.action)) IN ('user_add', 'user_update', 'user_delete', 'user_approve', 'user_reject')
             ORDER BY activity.created_at DESC, activity.id DESC
             LIMIT ?"
         );
@@ -1297,6 +1460,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             jsonResponse(['success' => false, 'error' => 'Only pending inactive accounts can be rejected.'], 400);
         }
         $approvalStatus = $active || $rejectPending ? 1 : (int)$target['approval_status'];
+        $pendingDecisionAction = (int)$target['approval_status'] === 0 && ($active || $rejectPending)
+            ? ($rejectPending ? 'user_reject' : 'user_approve')
+            : null;
         if (!$active && (int)$target['id'] === (int)$manager['id']) {
             jsonResponse(['success' => false, 'error' => 'You cannot deactivate your own account.'], 400);
         }
@@ -1354,6 +1520,19 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 $statement = $pdo->prepare('UPDATE user_activity SET username = ? WHERE username = ?');
                 $statement->execute([$newUsername, $target['username']]);
             }
+            if ($pendingDecisionAction !== null) {
+                recordActivity(
+                    $pdo,
+                    $manager['username'],
+                    null,
+                    (string)$target['username'],
+                    $pendingDecisionAction,
+                    null,
+                    'Status Kelulusan',
+                    'Menunggu kelulusan',
+                    $pendingDecisionAction === 'user_approve' ? 'Diluluskan' : 'Ditolak'
+                );
+            }
             $pdo->commit();
         } catch (PDOException $error) {
             if ($pdo->inTransaction()) {
@@ -1372,7 +1551,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         if ((int)$target['id'] === (int)$manager['id'] && $usernameChanged) {
             $_SESSION['username'] = $newUsername;
         }
-        recordAppAction($pdo, $manager['username'], 'user_update', 'Pengurusan Pengguna', $displayName, $changePartLabel);
+        if ($pendingDecisionAction === null) {
+            recordAppAction($pdo, $manager['username'], 'user_update', 'Pengurusan Pengguna', $displayName, $changePartLabel);
+        }
         jsonResponse(['success' => true, 'username' => $newUsername, 'email' => $email, 'unit' => $unit]);
     }
     if (preg_match('#^/api/admin/users/(\d+)$#', $path, $matches) && $method === 'DELETE') {
@@ -1708,7 +1889,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         );
         $progressStatement->execute([$activityUsername, $account['username']]);
         $progressChange = (int)$progressStatement->fetchColumn();
-        $statement = $pdo->prepare("SELECT activity.id, COALESCE((SELECT account.username FROM users AS account WHERE LOWER(TRIM(account.username)) = LOWER(TRIM(activity.username)) LIMIT 1), (SELECT account.username FROM users AS account WHERE LOWER(TRIM(account.display_name)) = LOWER(TRIM(activity.username)) LIMIT 1), activity.username) AS username, activity.dataset_id, COALESCE(NULLIF(dataset.name, ''), activity.dataset_name) AS dataset_name, dataset.dataset_type, activity.action, activity.row_id, activity.column_name, activity.old_value, activity.new_value, activity.progress_change, activity.created_at FROM user_activity AS activity LEFT JOIN datasets AS dataset ON dataset.id = activity.dataset_id WHERE LOWER(TRIM(activity.username)) IN (LOWER(TRIM(?)), LOWER(TRIM(?))) AND LOWER(TRIM(activity.action)) NOT IN ('user_add', 'user_update', 'user_delete') ORDER BY activity.created_at DESC, activity.id DESC LIMIT ?");
+        $statement = $pdo->prepare("SELECT activity.id, COALESCE((SELECT account.username FROM users AS account WHERE LOWER(TRIM(account.username)) = LOWER(TRIM(activity.username)) LIMIT 1), (SELECT account.username FROM users AS account WHERE LOWER(TRIM(account.display_name)) = LOWER(TRIM(activity.username)) LIMIT 1), activity.username) AS username, activity.dataset_id, COALESCE(NULLIF(dataset.name, ''), activity.dataset_name) AS dataset_name, dataset.dataset_type, activity.action, activity.row_id, activity.column_name, activity.old_value, activity.new_value, activity.progress_change, activity.created_at FROM user_activity AS activity LEFT JOIN datasets AS dataset ON dataset.id = activity.dataset_id WHERE LOWER(TRIM(activity.username)) IN (LOWER(TRIM(?)), LOWER(TRIM(?))) AND LOWER(TRIM(activity.action)) NOT IN ('user_add', 'user_update', 'user_delete', 'user_approve', 'user_reject') ORDER BY activity.created_at DESC, activity.id DESC LIMIT ?");
         $statement->bindValue(1, $account['username'], PDO::PARAM_STR);
         $statement->bindValue(2, $activityUsername, PDO::PARAM_STR);
         $statement->bindValue(3, $limit, PDO::PARAM_INT);
@@ -2164,6 +2345,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         header('Location: ' . $basePath . '/log-masuk');
         exit;
     }
+    $appShellUser = $user;
 
     $requiredBpaPermission = requiredBpaPageForPath($path, $pdo);
     if (!canAccessUserPage($user, $requiredBpaPermission)) {
@@ -2426,6 +2608,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
     $html = substr($html, 0, $start) . '<main class="main-content" id="page-content">' . $bodyMarkup . substr($html, $end + strlen('</main>'));
     $html = preg_replace('/<title>.*?<\/title>/is', '<title>BPA</title>', $html, 1);
     $html = $rewriteShellUrls($html);
+    $html = injectDashboardLayoutComponents($html, $basePath, $appShellUser);
 
     $themeCss = <<<'CSS'
 <style>
@@ -6216,6 +6399,8 @@ if ($path === '/muat-naik' || $path === '/set-data' || $path === '/penerima-pese
     $inner = substr($html, $fragmentOpenEnd + 1, $fragmentEnd - $fragmentOpenEnd - 1);
     $html = substr($shell, 0, $start) . '<main class="main-content" id="page-content">' . $inner . substr($shell, $end + strlen('</main>'));
 }
+
+$html = injectDashboardLayoutComponents($html, $basePath, $user);
 
 if ($basePath !== '') {
     $bootstrap = '<script>window.APP_BASE_PATH=' . json_encode($basePath, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';'

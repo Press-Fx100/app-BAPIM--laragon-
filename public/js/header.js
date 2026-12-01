@@ -273,12 +273,17 @@ function updatePageInfo() {
 }
 
 function typeHeaderTitle(element, text) {
-    if (!element || element.textContent === text) {
+    if (
+        !element ||
+        element.textContent === text ||
+        (element.dataset.typingText === text && element.classList.contains("is-typing"))
+    ) {
         return;
     }
 
     const run = Number(element.dataset.typingRun || "0") + 1;
     element.dataset.typingRun = String(run);
+    element.dataset.typingText = text;
     element.classList.add("is-typing");
     element.textContent = "";
 

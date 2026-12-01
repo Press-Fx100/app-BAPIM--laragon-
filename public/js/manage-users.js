@@ -467,6 +467,7 @@ function initializeUserManagement() {
                 "success"
             );
             await loadUsers();
+            await loadManagedUserActivity();
         } catch (error) {
             console.error("Pending user decision error:", error);
             showMessage(error.message);
@@ -544,7 +545,18 @@ function initializeUserManagement() {
             profileIcon.style.backgroundColor = window.getUserColorBackground(usernameColor);
             profileIcon.style.color = window.getUserColorText(usernameColor);
             profileIcon.setAttribute("aria-hidden", "true");
-            item.append(profileIcon, userDetails);
+            const profileAvatar = document.createElement("span");
+            profileAvatar.className = "managed-user-list-avatar";
+            profileAvatar.appendChild(profileIcon);
+            if (isPending) {
+                const approvalDot = document.createElement("span");
+                approvalDot.className = "pending-approval-dot";
+                approvalDot.setAttribute("role", "img");
+                approvalDot.setAttribute("aria-label", "Akaun menunggu kelulusan");
+                approvalDot.title = "Akaun menunggu kelulusan";
+                profileAvatar.appendChild(approvalDot);
+            }
+            item.append(profileAvatar, userDetails);
             if (statusIcons.childElementCount) item.appendChild(statusIcons);
             item.addEventListener("click", () => beginEdit(user));
             row.appendChild(item);
@@ -626,7 +638,9 @@ function initializeUserManagement() {
         return ({
             user_add: { label: "Pengguna ditambah", className: "add" },
             user_update: { label: "Pengguna dikemas kini", className: "update" },
-            user_delete: { label: "Akaun dinyahaktifkan", className: "delete" }
+            user_delete: { label: "Akaun dinyahaktifkan", className: "delete" },
+            user_approve: { label: "Permohonan diluluskan", className: "add" },
+            user_reject: { label: "Permohonan ditolak", className: "delete" }
         })[String(action ?? "").trim().toLowerCase()] || {
             label: String(action ?? ""),
             className: ""
@@ -694,7 +708,9 @@ function initializeUserManagement() {
                     : ({
                         user_add: "Akaun Pengguna",
                         user_update: "Maklumat Akaun",
-                        user_delete: "Status Akaun"
+                        user_delete: "Status Akaun",
+                        user_approve: "Status Kelulusan",
+                        user_reject: "Status Kelulusan"
                     })[String(activity.action ?? "").trim().toLowerCase()] || "—";
                 const dateLabel = dateTime
                     ? new Date(`${dateTime[1]}T00:00:00`).toLocaleDateString("ms-MY", {

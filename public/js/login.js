@@ -260,6 +260,11 @@ function showLoginForm() {
     accountSelection.hidden = true;
     loginFormSection.hidden = false;
     if (loginStatusCard) loginStatusCard.hidden = true;
+    if (loginButton) {
+        loginButton.disabled = false;
+        loginButton.textContent = "Log Masuk";
+    }
+    if (loginStatusReturnButton) loginStatusReturnButton.disabled = false;
 
     if (backToAccountsButton) {
         backToAccountsButton.hidden =
@@ -275,6 +280,24 @@ if (loginStatusReturnButton) {
     loginStatusReturnButton.addEventListener("click", () => {
         const url = new URL(window.location.href);
         url.searchParams.delete("status");
+
+        if (
+            loginStatusCard?.classList.contains("login-status-card--pending")
+            && typeof window.transitionAuthPanelContent === "function"
+        ) {
+            loginStatusReturnButton.disabled = true;
+            window.transitionAuthPanelContent(() => {
+                window.history.replaceState(null, "", url);
+                showLoginForm();
+            }).catch(transitionError => {
+                console.error("Could not animate the return to login:", transitionError);
+                window.history.replaceState(null, "", url);
+                loginStatusReturnButton.disabled = false;
+                showLoginForm();
+            });
+            return;
+        }
+
         window.history.replaceState(null, "", url);
         showLoginForm();
     });
@@ -650,6 +673,33 @@ async function handleLogin(event) {
         const data =
             await response.json();
 
+        if (data.status === "pending_approval") {
+            const pendingUrl = new URL(window.location.href);
+            pendingUrl.search = "";
+            pendingUrl.searchParams.set("status", "pending");
+            if (passwordInput) passwordInput.value = "";
+
+            const showPendingStatus = () => {
+                window.history.replaceState(null, "", pendingUrl);
+                showLoginStatus(data.status, false);
+            };
+            try {
+                if (typeof window.transitionAuthPanelContent === "function") {
+                    await window.transitionAuthPanelContent(showPendingStatus);
+                } else {
+                    showPendingStatus();
+                }
+            } catch (transitionError) {
+                console.error("Could not animate the pending approval transition:", transitionError);
+                showPendingStatus();
+                if (loginButton) {
+                    loginButton.disabled = false;
+                    loginButton.textContent = "Log Masuk";
+                }
+            }
+            return;
+        }
+
         if (data.status && showLoginStatus(data.status)) {
             if (loginButton) {
                 loginButton.disabled = false;
@@ -849,7 +899,7 @@ function clearMessage() {
     message.className = "message";
 }
 
-function showLoginStatus(status) {
+function showLoginStatus(status, animatePending = true) {
     const statuses = {
         no_access: {
             className: "no-access",
@@ -891,6 +941,24 @@ function showLoginStatus(status) {
     loginStatusTitle.textContent = statusDetails.title;
     loginStatusDescription.textContent = statusDetails.description;
     loginStatusCard.hidden = false;
+    if (
+        status === "pending_approval"
+        && animatePending
+        && !document.documentElement.classList.contains("auth-form-transition-enter")
+        && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        && typeof loginStatusCard.animate === "function"
+    ) {
+        loginStatusCard.animate(
+            [
+                { opacity: 0, transform: "translateY(8px)" },
+                { opacity: 1, transform: "translateY(0)" }
+            ],
+            {
+                duration: 220,
+                easing: "ease-out"
+            }
+        );
+    }
     return true;
 }
 

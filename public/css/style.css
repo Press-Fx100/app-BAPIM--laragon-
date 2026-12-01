@@ -1387,18 +1387,22 @@ body {
     flex: 0 0 9px;
     border-radius: 50%;
     background: #dc3545;
-    box-shadow: 0 0 0 2px #fff, 0 0 4px 2px rgba(220, 53, 69, .55);
+    box-shadow: 0 0 0 2px #fff;
+}
+
+.user-avatar > .pending-approval-dot {
+    box-shadow: 0 0 0 2px #fff, 0 0 7px 3px rgba(220, 53, 69, .75);
     animation: pending-approval-glow 1.8s ease-in-out infinite;
 }
 
 @keyframes pending-approval-glow {
     0%,
     100% {
-        box-shadow: 0 0 0 2px #fff, 0 0 4px 2px rgba(220, 53, 69, .55);
+        box-shadow: 0 0 0 2px #fff, 0 0 7px 3px rgba(220, 53, 69, .75);
     }
 
     50% {
-        box-shadow: 0 0 0 2px #fff, 0 0 8px 4px rgba(220, 53, 69, .8);
+        box-shadow: 0 0 0 2px #fff, 0 0 12px 6px rgba(220, 53, 69, .95);
     }
 }
 
@@ -1406,14 +1410,25 @@ body {
     display: none;
 }
 
-.user-dropdown-button > .pending-approval-dot {
+.user-avatar > .pending-approval-dot,
+.dropdown-item-icon > .pending-approval-dot,
+.managed-user-list-avatar > .pending-approval-dot {
     position: absolute;
-    top: 4px;
-    right: 4px;
+    top: -4px;
+    left: -4px;
 }
 
-.dropdown-item .pending-approval-dot {
-    margin-left: auto;
+.dropdown-item-icon {
+    position: relative;
+    display: grid;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    place-items: center;
+    border-radius: 9px;
+    background: #edf2ff;
+    color: #526ff5;
+    font-size: 15px;
 }
 
 .user-dropdown-button:hover {
@@ -1421,6 +1436,7 @@ body {
 }
 
 .user-avatar {
+    position: relative;
     width: 42px;
     height: 42px;
     display: flex;
@@ -1544,6 +1560,10 @@ body {
     font-size: 15px;
 }
 
+.dropdown-item-icon > i {
+    font-size: inherit;
+}
+
 .dropdown-item[hidden] {
     display: none;
 }
@@ -1557,6 +1577,11 @@ body {
 }
 
 .dropdown-item.logout-item > i {
+    background: #fff0f0;
+    color: #c63845;
+}
+
+.dropdown-item.logout-item > .dropdown-item-icon {
     background: #fff0f0;
     color: #c63845;
 }
@@ -4820,6 +4845,14 @@ thead .row-select-cell.selection-enabled {
     white-space: nowrap;
 }
 
+.managed-user-list-avatar {
+    position: relative;
+    display: flex;
+    width: 42px;
+    height: 42px;
+    flex: 0 0 42px;
+}
+
 .managed-user-list-status-icons {
     display: flex;
     flex: 0 0 auto;
@@ -7610,6 +7643,7 @@ body {
     color: #182338;
     font-size: 23px;
     letter-spacing: -.02em;
+    text-transform: uppercase;
 }
 
 .dashboard-content {
@@ -9736,6 +9770,16 @@ body.app-page-loading #page-content:not(.is-ready) {
     to {
         opacity: 1;
         transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes auth-card-fade-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
     }
 }
 
@@ -11873,12 +11917,15 @@ body.create-account-document {
 }
 
 .login-page--unified,
-body.auth-login-transition,
-body.auth-logout-transition {
+body.auth-login-transition {
     background:
         radial-gradient(ellipse at 12% 18%, rgba(51, 69, 108, .28), transparent 34rem),
         radial-gradient(ellipse at 88% 84%, rgba(196, 56, 73, .13), transparent 28rem),
         linear-gradient(135deg, #101827 0%, #172338 58%, #111923 100%);
+}
+
+body.auth-logout-transition {
+    background: #fff;
 }
 
 body.auth-login-transition .app-wrapper {
@@ -11886,6 +11933,7 @@ body.auth-login-transition .app-wrapper {
 }
 
 .login-card--unified {
+    animation: auth-card-fade-in .14s cubic-bezier(.2, .8, .2, 1) both;
     display: grid;
     grid-template-columns: minmax(255px, .88fr) minmax(350px, 1.12fr);
     width: min(880px, 100%);
@@ -11922,6 +11970,7 @@ body.auth-login-transition .app-wrapper {
     border-radius: 50%;
     content: "";
     box-shadow: 0 0 0 24px rgba(51, 69, 108, .025), 0 0 0 48px rgba(51, 69, 108, .018);
+    transform: translateY(var(--auth-brand-circle-shift, 0px));
     pointer-events: none;
 }
 
@@ -12056,15 +12105,16 @@ body.auth-login-transition .app-wrapper {
 .login-form-panel {
     align-self: center;
     width: 100%;
-    padding: 48px 52px 38px;
+    padding: 40px 52px 34px;
 }
 
 .login-card--unified .login-header {
-    margin-bottom: 30px;
+    margin-bottom: 24px;
     text-align: left;
 }
 
-.login-card--unified .login-form-kicker {
+.login-card--unified .login-form-kicker,
+.create-account-card--unified .login-form-kicker {
     display: block;
     color: #9db5e3;
     letter-spacing: .16em;
@@ -12077,6 +12127,7 @@ body.auth-login-transition .app-wrapper {
 
 .login-card--unified .login-header p {
     margin-top: 9px;
+    line-height: 1.5;
 }
 
 .login-status-card {
@@ -12171,13 +12222,24 @@ body.auth-login-transition .app-wrapper {
 }
 
 .login-card--unified .form-group {
-    margin-bottom: 20px;
+    margin-bottom: 16px;
+}
+
+.login-card--unified .form-group label {
+    margin-bottom: 6px;
 }
 
 .login-card--unified .form-group input {
-    height: 48px;
+    height: 46px;
     border-radius: 9px;
     background: #111a29;
+}
+
+.login-card--unified .form-group input,
+.create-account-card--unified .form-control {
+    font-family: inherit;
+    font-size: 14px;
+    line-height: normal;
 }
 
 .login-card--unified .form-group input:focus {
@@ -12191,21 +12253,26 @@ body.auth-login-transition .app-wrapper {
     box-shadow: 0 0 0 3px rgba(227, 91, 103, .2);
 }
 
-.login-card--unified .primary-button {
+.login-card--unified .primary-button,
+.create-account-card--unified .btn-primary {
     height: 48px;
     border: 1px solid #405e96;
     border-radius: 9px;
     background: linear-gradient(110deg, #304a78 0%, #33456c 100%);
     box-shadow: inset 0 1px rgba(255, 255, 255, .12), 0 8px 18px rgba(8, 18, 30, .2);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: normal;
 }
 
-.login-card--unified .primary-button:hover {
+.login-card--unified .primary-button:hover,
+.create-account-card--unified .btn-primary:hover {
     border-color: #647fae;
     background: linear-gradient(110deg, #3c5a8b 0%, #405b89 100%);
 }
 
 .login-card--unified .back-login {
-    margin-top: 22px;
+    margin-top: 20px;
     text-align: center;
 }
 
@@ -12235,11 +12302,11 @@ body.auth-login-transition .app-wrapper {
 .create-account-form-panel {
     align-self: center;
     width: 100%;
-    padding: 38px 52px 32px;
+    padding: 40px 52px 34px;
 }
 
 .create-account-card--unified .create-account-header {
-    margin-bottom: 22px;
+    margin-bottom: 24px;
     text-align: left;
 }
 
@@ -12258,7 +12325,7 @@ body.auth-login-transition .app-wrapper {
 }
 
 .create-account-card--unified .form-group {
-    margin-bottom: 14px;
+    margin-bottom: 16px;
 }
 
 .create-account-card--unified .form-group label {
@@ -12272,7 +12339,7 @@ body.auth-login-transition .app-wrapper {
 }
 
 .create-account-card--unified .form-control {
-    height: 44px;
+    height: 46px;
     border: 1px solid rgba(148, 163, 184, .24);
     border-radius: 9px;
     background: #111a29;
@@ -12295,22 +12362,20 @@ body.auth-login-transition .app-wrapper {
     box-shadow: 0 0 0 3px rgba(227, 91, 103, .2);
 }
 
-.create-account-card--unified .btn-primary {
-    height: 46px;
-    border: 1px solid #33456c;
-    border-radius: 9px;
-    background: linear-gradient(110deg, #33456c 0%, #293754 100%);
-    box-shadow: inset 0 1px rgba(255, 255, 255, .12), 0 8px 18px rgba(8, 18, 30, .2);
-}
-
-.create-account-card--unified .btn-primary:hover {
-    border-color: #536b9c;
-    background: linear-gradient(110deg, #3d527d 0%, #334568 100%);
-}
-
 .create-account-card--unified .back-login {
-    margin-top: 18px;
+    margin-top: 20px;
     text-align: center;
+}
+
+html.auth-form-transition-enter .login-card,
+html.auth-form-transition-enter .create-account-card {
+    animation: none;
+}
+
+html.auth-form-transition-enter .login-form-panel > :not([hidden]),
+html.auth-form-transition-enter .create-account-form-panel > :not([hidden]) {
+    opacity: 0;
+    transform: translateY(6px);
 }
 
 @media (max-width: 680px) {
@@ -12385,7 +12450,7 @@ body.auth-login-transition .app-wrapper {
     }
 
     .create-account-form-panel {
-        padding: 28px 26px 26px;
+        padding: 30px 26px 28px;
     }
 }
 
