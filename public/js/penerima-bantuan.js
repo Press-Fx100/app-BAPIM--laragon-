@@ -968,19 +968,17 @@
     async function exportToExcel() {
         try {
             if (currentEdit) await currentEdit.finish(true, false);
-            if (!window.XLSX) throw new Error("Pustaka eksport Excel tidak tersedia.");
 
             const exportColumns = columns.filter((_, index) => visible[index]);
             const worksheetData = [
                 exportColumns.map(([, label]) => label),
                 ...filtered.map(row => exportColumns.map(([key]) => value(row, key)))
             ];
-            const worksheet = window.XLSX.utils.aoa_to_sheet(worksheetData);
-            const workbook = window.XLSX.utils.book_new();
-            window.XLSX.utils.book_append_sheet(workbook, worksheet, "Penerima Bantuan");
-            window.XLSX.writeFile(
-                workbook,
-                `penerima-bantuan-${new Date().toISOString().slice(0, 10)}.xlsx`
+            await window.ExcelExportUtils.downloadWorkbook(
+                worksheetData,
+                `penerima-bantuan-${new Date().toISOString().slice(0, 10)}.xlsx`,
+                "Penerima Bantuan",
+                "recipients"
             );
         } catch (e) {
             error(e);

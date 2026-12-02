@@ -7954,6 +7954,103 @@ body {
     color: var(--primary-dark);
 }
 
+.upload-page .dataset-unit-filter-control {
+    position: relative;
+    flex: 0 0 42px;
+    width: 42px;
+}
+
+.upload-page .dataset-unit-filter-control > .custom-select {
+    width: 100%;
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 34px;
+    min-height: 34px;
+    gap: 0;
+    margin: 0 auto;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: #344054;
+    font-size: 18px;
+    font-weight: 600;
+    transition: background .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-button:hover:not(:disabled) {
+    border-color: #cbd6e6;
+    background: #fff;
+    color: var(--primary-dark);
+    box-shadow: 0 3px 8px rgba(15, 23, 42, .06);
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-button:hover:not(:disabled) > i {
+    color: var(--primary-dark);
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-button > i {
+    flex: 0 0 auto;
+    color: #667085;
+    font-size: 14px;
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-button > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-button::after {
+    right: 5px;
+}
+
+.upload-page .dataset-unit-filter-control .custom-select.show .custom-select-button {
+    border-radius: 6px;
+    background: #fff;
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-button[data-icon-only="true"] > i {
+    font-size: 18px;
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-button[data-icon-only="true"]::after {
+    display: none;
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-menu {
+    right: 0;
+    left: auto;
+    box-sizing: border-box;
+    width: 176px;
+    min-width: 176px;
+    border: 1px solid #dfe6f0;
+    border-radius: 9px;
+    background: #fff;
+    color: #172033;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, .14);
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-option {
+    min-height: 34px;
+    padding: 8px 10px;
+    color: #172033;
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
+}
+
+.upload-page .dataset-unit-filter-control .custom-select-option:hover,
+.upload-page .dataset-unit-filter-control .custom-select-option.active {
+    background: #eef4ff;
+    color: #3155c8;
+}
+
 .custom-select {
     position: relative;
     width: 100%;

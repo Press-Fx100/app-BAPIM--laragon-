@@ -1348,9 +1348,8 @@
         });
     }
 
-    function exportUsahawan10kToExcel() {
+    async function exportUsahawan10kToExcel() {
         try {
-            if (!window.XLSX) throw new Error("Pustaka eksport Excel tidak tersedia.");
             const records = getFilteredUsahawan10kRecords();
             const exportColumns = usahawan10kColumns.filter((_, index) => usahawan10kVisibleColumns[index]);
             const worksheetData = [
@@ -1359,12 +1358,11 @@
                     exportColumns.map(([field]) => String(record[field] ?? ""))
                 )
             ];
-            const worksheet = window.XLSX.utils.aoa_to_sheet(worksheetData);
-            const workbook = window.XLSX.utils.book_new();
-            window.XLSX.utils.book_append_sheet(workbook, worksheet, "Usahawan 10K");
-            window.XLSX.writeFile(
-                workbook,
-                `usahawan-10k-${new Date().toISOString().slice(0, 10)}.xlsx`
+            await window.ExcelExportUtils.downloadWorkbook(
+                worksheetData,
+                `usahawan-10k-${new Date().toISOString().slice(0, 10)}.xlsx`,
+                "Usahawan 10K",
+                "recipientParticipants"
             );
         } catch (error) {
             console.error("Usahawan 10K Excel export error:", error);

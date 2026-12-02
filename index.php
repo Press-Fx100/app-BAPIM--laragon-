@@ -544,6 +544,162 @@ function requestData(): array
     return $_POST;
 }
 
+function streamExcelExport(PDO $pdo, array $payload): never
+{
+    $permission = $payload['permission'] ?? null;
+    $permissionPages = [
+        'dataset' => ['dataset'],
+        'recipients' => ['recipients', 'dashboard'],
+        'participants' => ['participants', 'dashboard'],
+        'recipientParticipants' => ['recipientParticipants', 'dashboard'],
+    ];
+    if (!is_string($permission) || !isset($permissionPages[$permission])) {
+        jsonResponse(['success' => false, 'error' => 'Invalid Excel export permission.'], 400);
+    }
+
+    $user = requireApiUser($pdo);
+    $hasPermission = false;
+    foreach ($permissionPages[$permission] as $page) {
+        if (canAccessUserPage($user, $page)) {
+            $hasPermission = true;
+            break;
+        }
+    }
+    if (!$hasPermission) {
+        jsonResponse(['success' => false, 'error' => 'You do not have permission to export this data.'], 403);
+    }
+
+    $headers = $payload['headers'] ?? null;
+    $rows = $payload['rows'] ?? null;
+    if (!is_array($headers) || !array_is_list($headers) || $headers === []
+        || !is_array($rows) || !array_is_list($rows)
+        || count($headers) > 16384 || count($rows) + 1 > 1048576) {
+        jsonResponse(['success' => false, 'error' => 'The Excel export data is invalid or too large.'], 400);
+    }
+    foreach ($headers as $header) {
+        if (!is_string($header) || mb_strlen($header, 'UTF-8') > 32767) {
+            jsonResponse(['success' => false, 'error' => 'The Excel export headers are invalid.'], 400);
+        }
+    }
+    foreach ($rows as $row) {
+        if (!is_array($row) || !array_is_list($row) || count($row) !== count($headers)) {
+            jsonResponse(['success' => false, 'error' => 'The Excel export rows do not match the header columns.'], 400);
+        }
+        foreach ($row as $value) {
+            if ((!is_scalar($value) && $value !== null)
+                || mb_strlen(is_bool($value) ? ($value ? 'TRUE' : 'FALSE') : (string)($value ?? ''), 'UTF-8') > 32767) {
+                jsonResponse(['success' => false, 'error' => 'The Excel export contains an invalid cell value.'], 400);
+            }
+        }
+    }
+
+    $autoload = __DIR__ . '/bpa/vendor/autoload.php';
+    if (!is_file($autoload)) {
+        jsonResponse(['success' => false, 'error' => 'Excel export dependencies are unavailable.'], 500);
+    }
+    require_once $autoload;
+
+    $requestedFilename = $payload['filename'] ?? 'export.xlsx';
+    $requestedSheetTitle = $payload['sheetName'] ?? 'Data';
+    if (!is_string($requestedFilename) || !is_string($requestedSheetTitle)) {
+        jsonResponse(['success' => false, 'error' => 'The Excel export details are invalid.'], 400);
+    }
+
+    $filenameBase = $requestedFilename;
+    $filenameBase = pathinfo(basename($filenameBase), PATHINFO_FILENAME);
+    $filenameBase = preg_replace('/[<>:"\/\\\\|?*\x00-\x1F]/u', '-', $filenameBase) ?? '';
+    $filenameBase = trim($filenameBase, " .\t\n\r\0\x0B");
+    $filenameBase = $filenameBase !== '' ? $filenameBase : 'export';
+    $filename = $filenameBase . '.xlsx';
+    $sheetTitle = preg_replace('/[\\\\\/?*\\[\\]:]/u', ' ', $requestedSheetTitle);
+    $sheetTitle = mb_substr(trim($sheetTitle) ?: 'Data', 0, 31, 'UTF-8');
+
+    $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+    $sheet = $spreadsheet->getActiveSheet();
+    $sheet->setTitle($sheetTitle);
+    $columnCount = count($headers);
+    $lastColumn = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($columnCount);
+
+    foreach ($headers as $index => $header) {
+        $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index + 1);
+        $sheet->setCellValueExplicit(
+            $column . '1',
+            $header,
+            \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
+        );
+    }
+    foreach ($rows as $rowIndex => $row) {
+        $excelRow = $rowIndex + 2;
+        foreach ($row as $columnIndex => $value) {
+            $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($columnIndex + 1);
+            $coordinate = $column . $excelRow;
+            if (is_string($value) || $value === null) {
+                $text = (string)($value ?? '');
+                $sheet->setCellValueExplicit(
+                    $coordinate,
+                    $text,
+                    \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
+                );
+            } else {
+                $sheet->setCellValue($coordinate, $value);
+            }
+        }
+    }
+
+    $lastRow = count($rows) + 1;
+    $sheet->getStyle("A1:{$lastColumn}1")->getFont()->setBold(true);
+    $sheet->getStyle("A1:{$lastColumn}{$lastRow}")
+        ->getAlignment()
+        ->setWrapText(true);
+    $sheet->getStyle("A1:{$lastColumn}{$lastRow}")
+        ->getBorders()
+        ->getAllBorders()
+        ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN);
+    for ($columnIndex = 1; $columnIndex <= $columnCount; $columnIndex++) {
+        $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($columnIndex);
+        $sheet->getColumnDimension($column)->setAutoSize(true);
+    }
+    $sheet->calculateColumnWidths();
+    for ($columnIndex = 1; $columnIndex <= $columnCount; $columnIndex++) {
+        $column = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($columnIndex);
+        $dimension = $sheet->getColumnDimension($column);
+        $width = min(255, max(10, $dimension->getWidth()));
+        $dimension->setAutoSize(false);
+        $dimension->setWidth($width);
+    }
+
+    $temporaryPath = tempnam(sys_get_temp_dir(), 'bapim-excel-');
+    if ($temporaryPath === false) {
+        throw new RuntimeException('Could not create a temporary Excel file.');
+    }
+    try {
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet))->save($temporaryPath);
+        $fileHandle = fopen($temporaryPath, 'rb');
+        if ($fileHandle === false) {
+            throw new RuntimeException('Could not read the generated Excel file.');
+        }
+    } catch (Throwable $error) {
+        if (is_file($temporaryPath) && !unlink($temporaryPath)) {
+            error_log('Could not remove temporary Excel file: ' . $temporaryPath);
+        }
+        throw $error;
+    }
+
+    header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    $asciiFilename = preg_replace('/[^\x20-\x7E]/', '_', $filename);
+    header(
+        'Content-Disposition: attachment; filename="' . addcslashes($asciiFilename, '"\\')
+        . '"; filename*=UTF-8\'\'' . rawurlencode($filename)
+    );
+    header('Cache-Control: private, no-store');
+    fpassthru($fileHandle);
+    fclose($fileHandle);
+    if (is_file($temporaryPath) && !unlink($temporaryPath)) {
+        error_log('Could not remove temporary Excel file: ' . $temporaryPath);
+    }
+    exit;
+}
+
 function appCsrfToken(): string
 {
     if (!isset($_SESSION['app_csrf_token']) || !is_string($_SESSION['app_csrf_token'])) {
@@ -1092,6 +1248,10 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
     $query = $_GET;
     $username = (string)($_SESSION['username'] ?? 'Unknown');
     $user = currentUser($pdo);
+
+    if ($path === '/api/export/excel' && $method === 'POST') {
+        streamExcelExport($pdo, $payload);
+    }
 
     if ($path === '/api/app-update/check' && $method === 'GET') {
         requirePageCapability($pdo, 'updates');

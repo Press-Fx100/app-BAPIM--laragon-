@@ -14,6 +14,7 @@ let deleteConfirmationMessage;
 let cancelDeleteButton;
 let confirmDeleteButton;
 let datasetTypeFilterMenu;
+let datasetUnitFilter;
 let datasetEditOverlay;
 let datasetEditCard;
 let datasetEditForm;
@@ -28,6 +29,7 @@ let datasetEditError;
 let datasetEditSaveButton;
 let editingDatasetId = null;
 let selectedDatasetType = "";
+let selectedDatasetUnit = "";
 let initializedDatasetGrid = null;
 
 function getDatasetType(dataset) {
@@ -53,6 +55,14 @@ function getDatasetType(dataset) {
         : "penerima";
 }
 
+function getDatasetUnit(dataset) {
+    return String(
+        dataset.unit_incharge ??
+        dataset.unitInCharge ??
+        ""
+    ).trim().toUpperCase();
+}
+
 function initializeDatasetListController() {
     if (new URLSearchParams(window.location.search).has("id")) {
         return;
@@ -69,6 +79,7 @@ function initializeDatasetListController() {
     cancelDeleteButton = document.getElementById("datasetListCancelDeleteButton");
     confirmDeleteButton = document.getElementById("datasetListConfirmDeleteButton");
     datasetTypeFilterMenu = document.getElementById("datasetTypeFilterMenu");
+    datasetUnitFilter = document.getElementById("datasetUnitFilter");
     datasetEditOverlay = document.getElementById("datasetEditOverlay");
     datasetEditCard = datasetEditOverlay;
     datasetEditForm = document.getElementById("datasetEditForm");
@@ -101,6 +112,10 @@ document.addEventListener("app:page-loaded", () => {
 function setupDatasetEvents() {
     searchInput?.addEventListener("input", () => {
         filterDatasets(searchInput.value);
+    });
+    datasetUnitFilter?.addEventListener("change", () => {
+        selectedDatasetUnit = datasetUnitFilter.value;
+        filterDatasets(searchInput?.value || "");
     });
 
     cancelDeleteButton?.addEventListener("click", closeDeleteConfirmation);
@@ -193,6 +208,7 @@ async function loadDatasetList() {
                 ? data.datasets
                 : [];
 
+        updateDatasetUnitFilter();
         filterDatasets(searchInput?.value || "");
     } catch (error) {
         console.error("LOAD DATASETS ERROR:", error);
@@ -202,6 +218,34 @@ async function loadDatasetList() {
 
         renderDatasets();
     }
+}
+
+function updateDatasetUnitFilter() {
+    if (!datasetUnitFilter) return;
+
+    const units = new Set(datasets.map(getDatasetUnit).filter(Boolean));
+    const options = [new Option("Semua Unit", "")];
+    const unitIcons = {
+        UAK: "bi-moon-stars",
+        UPU: "bi-briefcase",
+        ULK: "bi-mortarboard",
+        UPA: "bi-tree"
+    };
+
+    [...units]
+        .sort((first, second) => first.localeCompare(second))
+        .forEach(unit => {
+            const option = new Option(unit, unit);
+            option.dataset.icon = unitIcons[unit] || "bi-building";
+            options.push(option);
+        });
+
+    datasetUnitFilter.replaceChildren(...options);
+    const availableValues = new Set(options.map(option => option.value));
+    selectedDatasetUnit = availableValues.has(selectedDatasetUnit)
+        ? selectedDatasetUnit
+        : "";
+    datasetUnitFilter.value = selectedDatasetUnit;
 }
 
 function filterDatasets(query = "") {
@@ -219,8 +263,10 @@ function filterDatasets(query = "") {
         const matchesType =
             !selectedDatasetType ||
             datasetType === selectedDatasetType;
+        const unit = getDatasetUnit(dataset);
+        const matchesUnit = !selectedDatasetUnit || unit === selectedDatasetUnit;
 
-        return matchesQuery && matchesType;
+        return matchesQuery && matchesType && matchesUnit;
     });
 
     renderDatasets();
@@ -721,7 +767,7 @@ function createParticipantDisplayColumns() {
         { header: "STATUS", sourceIndex: findSourceIndex("status") },
         { header: "CATATAN", sourceIndex: findSourceIndex("catatan") },
         {
-            header: "PROGRAM",
+            header: "BILANGAN PROGRAM",
             sourceIndex: findSourceIndex("program"),
             derived: "program-count"
         }
@@ -1371,11 +1417,13 @@ function applyFilters() {
 
     filteredRows = rows.filter(row => {
         if (search) {
-            const matchesSearch = tableColumns.some(column =>
-                getTableColumnValue(row, column)
-                    .toLowerCase()
-                    .includes(search)
-            );
+            const matchesSearch = tableColumns.some(column => {
+                const displayValue = getTableColumnValue(row, column).toLowerCase();
+                const sourceValue = column.sourceIndex >= 0
+                    ? String(row[column.sourceIndex] ?? "").toLowerCase()
+                    : "";
+                return displayValue.includes(search) || sourceValue.includes(search);
+            });
 
             if (!matchesSearch) return false;
         }
@@ -2405,26 +2453,39 @@ function finishEditingCell() {
     checkForChanges();
 }
 
-function exportDatasetToExcel() {
+async function exportDatasetToExcel() {
     try {
         finishEditingCell();
         applyFilters();
-        if (!window.XLSX) throw new Error("Pustaka eksport Excel tidak tersedia.");
 
         const exportColumns = getTableColumns()
             .filter((_, index) => visibleColumns[index]);
+        if (isParticipantDataset()) {
+            const programCountColumn = getTableColumns().find(column =>
+                column.derived === "program-count"
+            );
+            if (programCountColumn && programCountColumn.sourceIndex >= 0) {
+                exportColumns.push({
+                    header: "PROGRAM",
+                    sourceIndex: programCountColumn.sourceIndex
+                });
+            }
+        }
         const worksheetData = [
             exportColumns.map(column => column.header),
             ...filteredRows.map(row =>
                 exportColumns.map(column => getTableColumnValue(row, column))
             )
         ];
-        const worksheet = window.XLSX.utils.aoa_to_sheet(worksheetData);
-        const workbook = window.XLSX.utils.book_new();
-        window.XLSX.utils.book_append_sheet(workbook, worksheet, "Data");
-        window.XLSX.writeFile(
-            workbook,
-            `dataset-${getDatasetId()}-${new Date().toISOString().slice(0, 10)}.xlsx`
+        const fallbackName = String(
+            dataset?.filename || `dataset-${getDatasetId()}`
+        ).replace(/\.(?:csv|xlsx?)$/i, "");
+        const datasetName = String(dataset?.name || fallbackName).trim() || fallbackName;
+        await window.ExcelExportUtils.downloadWorkbook(
+            worksheetData,
+            `${datasetName}.xlsx`,
+            "Data",
+            "dataset"
         );
     } catch (error) {
         console.error(error);
@@ -4215,18 +4276,13 @@ function updatePaginationInfo() {
         document.getElementById("paginationInfo");
 
     if (info) {
-        info.textContent =
-            total
-                ? `${start.toLocaleString()}–${end.toLocaleString()} daripada ${total.toLocaleString()} baris`
-                : "0 baris";
+        info.textContent = `${start}-${end} daripada ${total} baris`;
     }
 
     const recordCount = document.getElementById("datasetRecordCount");
     if (recordCount) {
         recordCount.textContent = `${total.toLocaleString()} rekod`;
     }
-
-    renderPageNumbers(totalPages);
 
     const first =
         document.getElementById("firstPage");
@@ -4244,46 +4300,6 @@ function updatePaginationInfo() {
     if (previous) previous.disabled = currentPage <= 1;
     if (next) next.disabled = currentPage >= totalPages;
     if (last) last.disabled = currentPage >= totalPages;
-}
-
-function renderPageNumbers(totalPages) {
-    const container =
-        document.getElementById("pageNumbers");
-
-    if (!container) return;
-
-    container.innerHTML = "";
-
-    let startPage =
-        Math.max(currentPage - 2, 1);
-
-    let endPage =
-        Math.min(startPage + 4, totalPages);
-
-    if (endPage - startPage < 4) {
-        startPage =
-            Math.max(endPage - 4, 1);
-    }
-
-    for (
-        let page = startPage;
-        page <= endPage;
-        page++
-    ) {
-        const button =
-            document.createElement("button");
-
-        button.className = "page-button";
-
-        if (page === currentPage) {
-            button.classList.add("active");
-        }
-
-        button.textContent = page;
-        button.onclick = () => goToPage(page);
-
-        container.appendChild(button);
-    }
 }
 
 function goToPage(page) {

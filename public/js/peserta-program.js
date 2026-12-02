@@ -7,7 +7,7 @@
         ["incomeAfter", "PENDAPATAN SEMASA/SELEPAS"],
         ["status", "STATUS"],
         ["catatan", "CATATAN"],
-        ["jumlahProgram", "PROGRAM"],
+        ["jumlahProgram", "BILANGAN PROGRAM"],
         ["programs", "PROGRAM"],
         ["unit", "UNIT"],
         ["sourceFile", "SUMBER FAIL"]
@@ -893,7 +893,6 @@
         try {
             if (editingCell) await finishEditing(true);
             applyFilters();
-            if (!window.XLSX) throw new Error("Pustaka eksport Excel tidak tersedia.");
 
             const exportColumns = columns.filter((_, index) => visibleColumns[index]);
             const worksheetData = [
@@ -902,12 +901,11 @@
                     exportColumns.map(([key]) => cellValue(row, key))
                 )
             ];
-            const worksheet = window.XLSX.utils.aoa_to_sheet(worksheetData);
-            const workbook = window.XLSX.utils.book_new();
-            window.XLSX.utils.book_append_sheet(workbook, worksheet, "Peserta Program");
-            window.XLSX.writeFile(
-                workbook,
-                `peserta-program-${new Date().toISOString().slice(0, 10)}.xlsx`
+            await window.ExcelExportUtils.downloadWorkbook(
+                worksheetData,
+                `peserta-program-${new Date().toISOString().slice(0, 10)}.xlsx`,
+                "Peserta Program",
+                "participants"
             );
         } catch (error) {
             showError(error);
