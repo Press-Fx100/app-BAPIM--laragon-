@@ -169,6 +169,22 @@ function defaultPagePermissions(int $accessLevel, string $unit = ''): array
     return $permissions;
 }
 
+function defaultNewUserPagePermissions(int $accessLevel, string $unit = ''): array
+{
+    $permissions = defaultPagePermissions($accessLevel, $unit);
+    if ($accessLevel !== 3) {
+        return $permissions;
+    }
+
+    foreach ($permissions as &$permission) {
+        $permission = ['access' => false, 'edit' => false];
+    }
+    unset($permission);
+    $permissions['activity']['access'] = true;
+    $permissions['account'] = ['access' => true, 'edit' => true];
+    return $permissions;
+}
+
 function userPagePermissions(array $user): array
 {
     $accessLevel = (int)($user['access_level'] ?? 2);
@@ -327,6 +343,7 @@ function deriveAccessLevelFromPermissions(array $permissions, int $requestedLeve
     if ($hasOnlyAssignedUnitProgramEdit) {
         foreach (defaultPagePermissions(2) as $page => $default) {
             if ($page !== 'manageUsers'
+                && $page !== 'account'
                 && $page !== $unitProgramKey
                 && $default['edit']
                 && !empty($permissions[$page]['access'])
@@ -341,6 +358,7 @@ function deriveAccessLevelFromPermissions(array $permissions, int $requestedLeve
     }
     foreach (defaultPagePermissions(2) as $page => $default) {
         if ($page !== 'manageUsers'
+            && $page !== 'account'
             && $default['edit']
             && !empty($permissions[$page]['access'])
             && !empty($permissions[$page]['edit'])) {
@@ -1455,8 +1473,15 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             jsonResponse(['success' => false, 'error' => 'Sila masukkan alamat e-mel yang sah.'], 400);
         }
         try {
-            $statement = $pdo->prepare('INSERT INTO users (username, display_name, email, password_hash, active, approval_status, access_level) VALUES (?, ?, ?, ?, 0, 0, 3)');
-            $statement->execute([$name, $displayName, $email, password_hash($password, PASSWORD_DEFAULT)]);
+            $permissions = defaultNewUserPagePermissions(3);
+            $statement = $pdo->prepare('INSERT INTO users (username, display_name, email, password_hash, active, approval_status, access_level, page_permissions) VALUES (?, ?, ?, ?, 0, 0, 3, ?)');
+            $statement->execute([
+                $name,
+                $displayName,
+                $email,
+                password_hash($password, PASSWORD_DEFAULT),
+                json_encode($permissions, JSON_THROW_ON_ERROR),
+            ]);
         } catch (PDOException $error) {
             if ($error->getCode() === '23000') {
                 jsonResponse(['success' => false, 'error' => 'Username already exists.'], 409);
@@ -1570,7 +1595,11 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         if ($accessLevel === false || $accessLevel < 0 || $accessLevel > 3 || ($accessLevel === 0 && (int)$manager['access_level'] !== 0)) {
             jsonResponse(['success' => false, 'error' => 'You are not allowed to assign that access level.'], 403);
         }
-        $permissions = normalizeSubmittedPagePermissions($payload['permissions'] ?? null, $accessLevel, [], $unit);
+        $submittedPermissions = $payload['permissions'] ?? null;
+        if (!is_array($submittedPermissions) || $submittedPermissions === []) {
+            $submittedPermissions = defaultNewUserPagePermissions($accessLevel, $unit);
+        }
+        $permissions = normalizeSubmittedPagePermissions($submittedPermissions, $accessLevel, [], $unit);
         if ($accessLevel !== 0) {
             $accessLevel = deriveAccessLevelFromPermissions($permissions, $accessLevel, $unit);
             $permissions = normalizeSubmittedPagePermissions($permissions, $accessLevel, [], $unit);
@@ -1755,27 +1784,44 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         $manager = requirePageCapability($pdo, 'manageUsers', true);
         requireCsrfToken($payload);
         $targetId = (int)$matches[1];
-        $statement = $pdo->prepare('SELECT username, active, access_level FROM users WHERE id = ? LIMIT 1');
+        $confirmationText = strtolower(trim((string)($payload['confirmationText'] ?? '')));
+        if ($confirmationText !== 'buang') {
+            jsonResponse(['success' => false, 'error' => 'Taip "buang" untuk mengesahkan pemadaman akaun.'], 400);
+        }
+        $statement = $pdo->prepare('SELECT username, active, approval_status, access_level FROM users WHERE id = ? LIMIT 1');
         $statement->execute([$targetId]);
         $target = $statement->fetch();
         if (!$target) {
             jsonResponse(['success' => false, 'error' => 'User not found.'], 404);
         }
         if ((int)$targetId === (int)$manager['id']) {
-            jsonResponse(['success' => false, 'error' => 'You cannot deactivate your own account.'], 400);
+            jsonResponse(['success' => false, 'error' => 'You cannot delete your own account.'], 400);
+        }
+        if ((int)$target['active'] !== 0 || (int)$target['approval_status'] === 0) {
+            jsonResponse(['success' => false, 'error' => 'Hanya akaun yang telah dinyahaktifkan boleh dipadam.'], 400);
         }
         if ((int)$target['access_level'] <= 1 && (int)$manager['access_level'] !== 0) {
-            jsonResponse(['success' => false, 'error' => 'Only a dev can deactivate an admin or dev account.'], 403);
+            jsonResponse(['success' => false, 'error' => 'Only a dev can delete an admin or dev account.'], 403);
         }
-        if ((int)$target['access_level'] === 0) {
-            $activeDevs = (int)$pdo->query('SELECT COUNT(*) FROM users WHERE active = 1 AND access_level = 0')->fetchColumn();
-            if ($activeDevs <= 1) {
-                jsonResponse(['success' => false, 'error' => 'At least one active dev account must remain.'], 400);
+
+        try {
+            $pdo->beginTransaction();
+            $statement = $pdo->prepare(
+                'DELETE FROM users WHERE id = ? AND active = 0 AND approval_status = 1 AND (? = 0 OR access_level > 1)'
+            );
+            $statement->execute([$targetId, (int)$manager['access_level']]);
+            if ($statement->rowCount() !== 1) {
+                $pdo->rollBack();
+                jsonResponse(['success' => false, 'error' => 'Status akaun telah berubah. Muat semula dan cuba lagi.'], 409);
             }
+            recordAppAction($pdo, $manager['username'], 'user_delete', 'Pengurusan Pengguna', $target['username'], 'Akaun dipadam');
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
         }
-        $statement = $pdo->prepare('UPDATE users SET active = 0 WHERE id = ?');
-        $statement->execute([$targetId]);
-        recordAppAction($pdo, $manager['username'], 'user_delete', 'Pengurusan Pengguna', $target['username'], 'Status akaun');
         jsonResponse(['success' => true]);
     }
 

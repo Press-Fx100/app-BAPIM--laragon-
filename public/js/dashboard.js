@@ -110,6 +110,9 @@ const barHoverLiftPlugin = {
         }
 
         const bar = chart.getDatasetMeta(active.datasetIndex).data[active.index];
+        if (!bar?.getProps) {
+            return;
+        }
         const { x, y, base, width } = bar.getProps(["x", "y", "base", "width"]);
         const left = x - width / 2;
         const top = Math.max(chart.chartArea.top, y);
@@ -2755,6 +2758,7 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
 
     if (barChart && animateDataInPlace) {
         finishDashboardBarChartEntrance(canvas);
+        barChart.setActiveElements([]);
         const shouldAnimate = !shouldReduceDashboardMotion();
         barChart.options.animation = {
             ...barChart.options.animation,

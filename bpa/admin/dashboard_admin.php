@@ -37,6 +37,28 @@ function fmtNumberNice($n){
   return rtrim(rtrim(number_format($n, 2, '.', ''), '0'), '.');
 }
 function safe($s){ return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+function formatSkuDisplayNumber($value): string {
+  if ($value === null) return '';
+  $value = (float)$value;
+  if (abs($value - round($value)) < 0.00001) return (string)intval(round($value));
+  return rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
+}
+function formatSkuDisplayValue($value, string $unit, string $position): string {
+  if ($value === null) return '';
+  $formattedValue = strtoupper($unit) === 'RM'
+    ? number_format((float)$value, 2, '.', ',')
+    : formatSkuDisplayNumber($value);
+  if ($unit === '') return $formattedValue;
+  if ($unit === '%' && $position !== 'prefix') return $formattedValue . '%';
+  return $position === 'prefix'
+    ? $unit . ' ' . $formattedValue
+    : $formattedValue . ' ' . $unit;
+}
+function formatSkuDisplayPercent($value): string {
+  if ($value === null) return '-';
+  if (abs($value - round($value)) < 0.00001) return (string)intval(round($value)) . '%';
+  return rtrim(rtrim(number_format((float)$value, 2, '.', ''), '0'), '.') . '%';
+}
 
 /* ===============================
    SUMMARY DATA
@@ -121,6 +143,7 @@ $statusData = $statusRows->fetchAll(PDO::FETCH_KEY_PAIR);
 // SKU BPA
 $stmt = $pdo->prepare("
   SELECT sku_aktiviti_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
+         sasaran_unit_position,
          peruntukan_paparan_rm, sasaran_rm, scope_type, unit_id, cara_kira_pencapaian, manual_semasa_nilai
   FROM sku_aktiviti
   WHERE tahun = :tahun AND scope_type='BPA'
@@ -133,6 +156,7 @@ $skuBPA = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $units = $pdo->query("SELECT unit_id, nama_unit, keterangan FROM unit ORDER BY unit_id ASC")->fetchAll(PDO::FETCH_ASSOC);
 $stmt = $pdo->prepare("
   SELECT sku_aktiviti_id, unit_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
+         sasaran_unit_position,
          peruntukan_paparan_rm, sasaran_rm, scope_type, cara_kira_pencapaian, manual_semasa_nilai
   FROM sku_aktiviti
   WHERE tahun = :tahun AND scope_type='UNIT'
@@ -159,10 +183,11 @@ function calcSkuProgress(PDO $pdo, array $sku, int $tahun, ?int $unitIdFilter, i
   $pct = 0;
 
   if ($jenis === 'PERATUS_BAJET') {
-    // IKUT LOGIK SKU_LIST:
-    // BPA = semua program selesai bahagian
-    // UNIT = semua program selesai unit itu
-    if ($scope === 'BPA') {
+    if ($cara === 'MANUAL') {
+      $semasa = ($sku['manual_semasa_nilai'] === null)
+        ? null
+        : (float)$sku['manual_semasa_nilai'];
+    } elseif ($scope === 'BPA') {
       $stmt = $pdo->prepare("
         SELECT COALESCE(SUM(COALESCE(p.perbelanjaan_rm,0)),0)
         FROM program p
@@ -190,13 +215,15 @@ function calcSkuProgress(PDO $pdo, array $sku, int $tahun, ?int $unitIdFilter, i
       ]);
     }
 
-    $semasa = (float)$stmt->fetchColumn();
+    if ($cara !== 'MANUAL') {
+      $semasa = (float)$stmt->fetchColumn();
+    }
 
     $targetRm = ($sku['sasaran_rm'] !== null) ? (float)$sku['sasaran_rm'] : 0;
-    if ($targetRm > 0) {
+    if ($semasa !== null && $targetRm > 0) {
       $pct = ($semasa / $targetRm) * 100;
     } else {
-      $pct = 0;
+      $pct = null;
     }
 
   } else {
@@ -256,6 +283,26 @@ function calcSkuProgress(PDO $pdo, array $sku, int $tahun, ?int $unitIdFilter, i
       $stmt->execute($params);
       $semasa = (float)$stmt->fetchColumn();
 
+    } elseif ($cara === 'SUM_PESERTA_10K' || $cara === 'SUM_PESERTA_ZAKAT') {
+      $detailColumn = $cara === 'SUM_PESERTA_10K'
+        ? 'jumlah_peserta_pendapatan_atas_10k'
+        : 'jumlah_peserta_bayar_zakat';
+      $stmt = $pdo->prepare("
+        SELECT COALESCE(SUM(COALESCE(ud.$detailColumn,0)),0)
+        FROM program p
+        LEFT JOIN program_upu_detail ud ON ud.program_id = p.program_id
+        WHERE p.status = 'selesai'
+          AND p.tahun = :tahun
+          AND (p.tarikh_mula IS NULL OR MONTH(p.tarikh_mula) <= :bulan)
+          AND p.sku_aktiviti_id = :sku_id
+      ");
+      $stmt->execute([
+        ':tahun' => $tahun,
+        ':bulan' => $bulanSemasa,
+        ':sku_id' => $skuId
+      ]);
+      $semasa = (float)$stmt->fetchColumn();
+
     } elseif ($cara === 'MANUAL') {
       $semasa = ($sku['manual_semasa_nilai'] === null) ? null : (float)$sku['manual_semasa_nilai'];
 
@@ -286,15 +333,10 @@ function calcSkuProgress(PDO $pdo, array $sku, int $tahun, ?int $unitIdFilter, i
       $semasa = (float)$stmt->fetchColumn();
     }
 
-    if ($semasa === null) {
-      $pct = 0;
-    } else {
-      $pct = ($sasaranNilai > 0) ? (($semasa / $sasaranNilai) * 100) : 0;
-    }
+    $pct = $semasa !== null && $sasaranNilai > 0
+      ? ($semasa / $sasaranNilai) * 100
+      : null;
   }
-
-  if ($pct < 0) $pct = 0;
-  if ($pct > 150) $pct = 150;
 
   return [$semasa, $pct];
 }
@@ -538,11 +580,16 @@ body{background:#f4f6f8;padding-top:70px;}
                 <div class="row g-3">
                   <?php foreach ($skuBPA as $s):
                     [$semasa, $pct] = calcSkuProgress($pdo, $s, $tahun, null, $bulanSemasa);
-
-                    $sasaranTxt = fmtNumberNice($s['sasaran_nilai']) . " " . safe($s['sasaran_unit'] ?? '');
-                    $semasaTxt  = ($s['jenis_sasaran']==='PERATUS_BAJET')
-                                  ? ("Belanja: RM " . number_format((float)$semasa,2))
-                                  : (fmtNumberNice($semasa) . " " . safe($s['sasaran_unit'] ?? ''));
+                    $sasaranUnit = trim((string)($s['sasaran_unit'] ?? ''));
+                    $sasaranUnitPosition = ($s['sasaran_unit_position'] ?? 'suffix') === 'prefix' ? 'prefix' : 'suffix';
+                    $sasaranTxt = formatSkuDisplayValue($s['sasaran_nilai'] ?? null, $sasaranUnit, $sasaranUnitPosition);
+                    $semasaTxt = $semasa === null
+                      ? '-'
+                      : (($s['jenis_sasaran'] ?? '') === 'PERATUS_BAJET'
+                        ? 'RM ' . number_format((float)$semasa, 2, '.', ',')
+                        : formatSkuDisplayValue($semasa, $sasaranUnit, $sasaranUnitPosition));
+                    $pctTxt = formatSkuDisplayPercent($pct);
+                    $progressWidth = $pct === null ? 0 : min(100, max(0, $pct));
 
                     $canvasId = "sku_bpa_" . (int)$s['sku_aktiviti_id'];
                   ?>
@@ -558,22 +605,25 @@ body{background:#f4f6f8;padding-top:70px;}
                             <div class="sku-title"><?= nl2br(safe($s['nama_aktiviti'])) ?></div>
 
                             <div class="mt-2 small-muted">
-                              <div><b>Sasaran:</b> <?= $sasaranTxt ?></div>
-                              <div><b>Semasa:</b> <?= $semasaTxt ?></div>
+                              <div><b>Sasaran:</b> <?= safe($sasaranTxt) ?></div>
+                              <?php if (($s['jenis_sasaran'] ?? '') === 'PERATUS_BAJET' && !empty($s['sasaran_rm'])): ?>
+                                <div>RM <?= number_format((float)$s['sasaran_rm'], 2, '.', ',') ?></div>
+                              <?php endif; ?>
+                              <div><b>Semasa:</b> <?= safe($semasaTxt) ?></div>
                             </div>
 
                             <div class="mt-2">
                               <div class="d-flex justify-content-between small-muted">
                                 <span>Progress</span>
-                                <span><b><?= number_format($pct,1) ?>%</b></span>
+                                <span><b><?= safe($pctTxt) ?></b></span>
                               </div>
                               <div class="progress">
-                                <div class="progress-bar bg-success sku-progress-bar" data-progress="<?= min(100,$pct) ?>"></div>
+                                <div class="progress-bar bg-success sku-progress-bar" data-progress="<?= $progressWidth ?>"></div>
                               </div>
                               <?php if ($pct > 100): ?>
                                 <div class="sku-target-exceeded mt-2">
                                   <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
-                                  <span>Melebihi sasaran (<?= number_format($pct,1) ?>%)</span>
+                                  <span>Melebihi sasaran (<?= safe($pctTxt) ?>)</span>
                                 </div>
                               <?php endif; ?>
                             </div>
@@ -620,10 +670,16 @@ body{background:#f4f6f8;padding-top:70px;}
           <div class="row g-3">
               <?php foreach ($list as $s):
                 [$semasa, $pct] = calcSkuProgress($pdo, $s, $tahun, $uid, $bulanSemasa);
-                $sasaranTxt = fmtNumberNice($s['sasaran_nilai']) . " " . safe($s['sasaran_unit'] ?? '');
-                $semasaTxt = ($s['jenis_sasaran'] === 'PERATUS_BAJET')
-                  ? ("Belanja: RM " . number_format((float)$semasa, 2))
-                  : (fmtNumberNice($semasa) . " " . safe($s['sasaran_unit'] ?? ''));
+                $sasaranUnit = trim((string)($s['sasaran_unit'] ?? ''));
+                $sasaranUnitPosition = ($s['sasaran_unit_position'] ?? 'suffix') === 'prefix' ? 'prefix' : 'suffix';
+                $sasaranTxt = formatSkuDisplayValue($s['sasaran_nilai'] ?? null, $sasaranUnit, $sasaranUnitPosition);
+                $semasaTxt = $semasa === null
+                  ? '-'
+                  : (($s['jenis_sasaran'] ?? '') === 'PERATUS_BAJET'
+                    ? 'RM ' . number_format((float)$semasa, 2, '.', ',')
+                    : formatSkuDisplayValue($semasa, $sasaranUnit, $sasaranUnitPosition));
+                $pctTxt = formatSkuDisplayPercent($pct);
+                $progressWidth = $pct === null ? 0 : min(100, max(0, $pct));
                 $canvasId = "sku_unit_" . (int)$s['sku_aktiviti_id'];
               ?>
                 <div class="col-lg-6">
@@ -637,21 +693,24 @@ body{background:#f4f6f8;padding-top:70px;}
                           </div>
                           <div class="sku-title"><?= nl2br(safe($s['nama_aktiviti'])) ?></div>
                           <div class="mt-2 small-muted">
-                            <div><b>Sasaran:</b> <?= $sasaranTxt ?></div>
-                            <div><b>Semasa:</b> <?= $semasaTxt ?></div>
+                            <div><b>Sasaran:</b> <?= safe($sasaranTxt) ?></div>
+                            <?php if (($s['jenis_sasaran'] ?? '') === 'PERATUS_BAJET' && !empty($s['sasaran_rm'])): ?>
+                              <div>RM <?= number_format((float)$s['sasaran_rm'], 2, '.', ',') ?></div>
+                            <?php endif; ?>
+                            <div><b>Semasa:</b> <?= safe($semasaTxt) ?></div>
                           </div>
                           <div class="mt-2">
                             <div class="d-flex justify-content-between small-muted">
                               <span>Progress</span>
-                              <span><b><?= number_format($pct, 1) ?>%</b></span>
+                              <span><b><?= safe($pctTxt) ?></b></span>
                             </div>
                             <div class="progress">
-                              <div class="progress-bar bg-success sku-progress-bar" data-progress="<?= min(100, $pct) ?>"></div>
+                              <div class="progress-bar bg-success sku-progress-bar" data-progress="<?= $progressWidth ?>"></div>
                             </div>
                             <?php if ($pct > 100): ?>
                               <div class="sku-target-exceeded mt-2">
                                 <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
-                                <span>Melebihi sasaran (<?= number_format($pct, 1) ?>%)</span>
+                                <span>Melebihi sasaran (<?= safe($pctTxt) ?>)</span>
                               </div>
                             <?php endif; ?>
                           </div>

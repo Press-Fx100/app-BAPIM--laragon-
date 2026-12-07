@@ -16,6 +16,12 @@ function initializeUserManagement() {
     const saveButton = document.getElementById("saveManagedUserButton");
     const accessButton = document.getElementById("configureManagedAccessButton");
     const statusButton = document.getElementById("managedUserStatusButton");
+    const deleteButton = document.getElementById("managedUserDeleteButton");
+    const deleteModal = document.getElementById("managedUserDeleteModal");
+    const deleteConfirmationInput = document.getElementById("managedUserDeleteConfirmation");
+    const deleteConfirmationMessage = document.getElementById("managedUserDeleteMessage");
+    const deleteError = document.getElementById("managedUserDeleteError");
+    const confirmDeleteButton = document.getElementById("confirmManagedUserDelete");
     const message = document.getElementById("managedUserMessage");
     const usersBody = document.getElementById("managedUsersBody");
     const searchInput = document.getElementById("managedUserSearch");
@@ -91,10 +97,6 @@ function initializeUserManagement() {
                     children: bapimPageDefinitions.filter(page =>
                         ["recipients", "participants", "upload", "dataset"].includes(page.key)
                     )
-                },
-                {
-                    label: "Aktiviti Pengguna",
-                    children: bapimPageDefinitions.filter(page => page.key === "activity")
                 }
             ]
         },
@@ -102,12 +104,16 @@ function initializeUserManagement() {
             label: "Menu Pengguna",
             pages: [
                 {
-                    label: "Pengurusan Pengguna",
-                    children: bapimPageDefinitions.filter(page => page.key === "manageUsers")
-                },
-                {
                     label: "Profil Pengguna",
                     children: bapimPageDefinitions.filter(page => page.key === "account")
+                },
+                {
+                    label: "Aktiviti Pengguna",
+                    children: bapimPageDefinitions.filter(page => page.key === "activity")
+                },
+                {
+                    label: "Pengurusan Pengguna",
+                    children: bapimPageDefinitions.filter(page => page.key === "manageUsers")
                 },
             ]
         }
@@ -116,8 +122,10 @@ function initializeUserManagement() {
     let editingUser = null;
     let generatedPassword = null;
     let accessTarget = null;
+    let deleteTarget = null;
+    let lastSelectedUnitCode = String(unitInput.value || "").toUpperCase();
     let modalAccessLevel = Number(accessLevelInput.value);
-    let draftPermissions = defaultPermissions(Number(accessLevelInput.value));
+    let draftPermissions = defaultNewUserPermissions(Number(accessLevelInput.value));
     let originalModalPermissions = null;
     let isSyncingDerivedAccessLevel = false;
     let userActivities = [];
@@ -231,6 +239,38 @@ function initializeUserManagement() {
         return permissions;
     }
 
+    function defaultNewUserPermissions(level, unit = unitInput.value) {
+        const permissions = defaultPermissions(level, unit);
+        if (level === 2) {
+            ["recipients", "participants", "upload", "dataset"].forEach(key => {
+                permissions[key] = { access: false, edit: false };
+            });
+            bpaAccessSections[0].children.forEach(page => {
+                permissions[page.key] = { access: false, edit: false };
+            });
+            permissions.bpaDashboard = { access: false, edit: false };
+            permissions.bpa = {
+                access: bpaPageDefinitions.some(page => permissions[page.key]?.access),
+                edit: false
+            };
+            return permissions;
+        }
+        if (level !== 3) return permissions;
+
+        pageDefinitions.forEach(page => {
+            const allowed = page.key === "activity" || page.key === "account";
+            permissions[page.key] = {
+                access: allowed,
+                edit: page.key === "account"
+            };
+        });
+        bpaAccessSections.forEach(section => {
+            permissions[section.key] = { access: false, edit: false };
+        });
+        permissions.bpa = { access: false, edit: false };
+        return permissions;
+    }
+
     function safePermissions(permissions, level) {
         const defaults = defaultPermissions(level, unitInput.value);
         const result = {};
@@ -272,13 +312,19 @@ function initializeUserManagement() {
             && permissions[unitProgramKey]?.access
             && permissions[unitProgramKey]?.edit
             && !pageDefinitions.some(page =>
-                page.editable
+                page.key !== "account"
+                && page.editable
                 && page.key !== unitProgramKey
                 && permissions[page.key].access
                 && permissions[page.key].edit
             );
         if (requestedLevel === 3 && hasOnlyAssignedUnitProgramEdit) return 3;
-        if (pageDefinitions.some(page => page.editable && permissions[page.key].access && permissions[page.key].edit)) {
+        if (pageDefinitions.some(page =>
+            page.key !== "account"
+            && page.editable
+            && permissions[page.key].access
+            && permissions[page.key].edit
+        )) {
             return 2;
         }
         return 3;
@@ -394,6 +440,74 @@ function initializeUserManagement() {
         statusButton.innerHTML = `<span class="budget-list-action-icon"><i class="bi ${icon}" aria-hidden="true"></i></span><span>${label}</span>`;
     }
 
+    function updateUserActionButtons(user) {
+        const isCurrentUser = user.username === window.appCurrentUser?.username;
+        const canManageAccount = currentManagerLevel() === 0 || Number(user.accessLevel) > 1;
+        const isActive = Number(user.active) === 1;
+        statusButton.hidden = isCurrentUser || !canManageAccount;
+        deleteButton.hidden = isCurrentUser
+            || !canManageAccount
+            || isActive
+            || Number(user.approvalStatus) === 0;
+        updateStatusButton(isActive);
+    }
+
+    function updateDeleteConfirmationButton() {
+        confirmDeleteButton.disabled = deleteConfirmationInput.value.trim().toLocaleLowerCase() !== "buang";
+    }
+
+    function openDeleteConfirmation(user) {
+        if (deleteButton.hidden || Number(user.active) === 1 || Number(user.approvalStatus) === 0) return;
+        deleteTarget = user;
+        deleteConfirmationInput.value = "";
+        deleteConfirmationMessage.textContent =
+            `Akaun ${user.username} akan dipadam secara kekal. Tindakan ini tidak boleh dibatalkan.`;
+        deleteError.hidden = true;
+        deleteError.textContent = "";
+        updateDeleteConfirmationButton();
+        deleteModal.showModal();
+        deleteConfirmationInput.focus();
+    }
+
+    function closeDeleteConfirmation() {
+        if (deleteModal.open) deleteModal.close();
+    }
+
+    async function confirmManagedUserDelete() {
+        const target = deleteTarget;
+        const confirmationText = deleteConfirmationInput.value.trim();
+        if (!target || Number(target.active) === 1 || Number(target.approvalStatus) === 0) {
+            deleteError.textContent = "Hanya akaun yang telah dinyahaktifkan boleh dipadam.";
+            deleteError.hidden = false;
+            return;
+        }
+        if (confirmationText.toLocaleLowerCase() !== "buang") {
+            updateDeleteConfirmationButton();
+            return;
+        }
+
+        confirmDeleteButton.disabled = true;
+        try {
+            await request(`/api/admin/users/${encodeURIComponent(target.id)}`, {
+                method: "DELETE",
+                body: JSON.stringify({
+                    csrfToken: form.dataset.csrfToken,
+                    confirmationText
+                })
+            });
+            deleteModal.close();
+            if (editingUser?.id === target.id) resetForm();
+            showMessage(`Akaun ${target.username} berjaya dipadam.`, "success");
+            await loadUsers();
+        } catch (error) {
+            console.error("User deletion error:", error);
+            deleteError.textContent = error.message;
+            deleteError.hidden = false;
+        } finally {
+            if (deleteModal.open) updateDeleteConfirmationButton();
+        }
+    }
+
     function setUnit(value) {
         unitInput.value = value || "";
         unitInput.dispatchEvent(new Event("change", { bubbles: true }));
@@ -419,12 +533,13 @@ function initializeUserManagement() {
         generatePasswordButton.disabled = false;
         setSaveButtonLabel("Tambah Pengguna");
         statusButton.hidden = true;
+        deleteButton.hidden = true;
         accessLevelInput.disabled = false;
         accessButton.disabled = false;
         accessLevelInput.value = "3";
         accessLevelInput.querySelector('option[value="0"]').disabled = currentManagerLevel() !== 0;
         accessLevelInput.dispatchEvent(new Event("change", { bubbles: true }));
-        draftPermissions = defaultPermissions(3);
+        draftPermissions = defaultNewUserPermissions(3);
         clearMessage();
     }
 
@@ -602,9 +717,7 @@ function initializeUserManagement() {
         passwordHint.textContent = "(kosongkan atau jana kata laluan baharu)";
         setSaveButtonLabel("Simpan Perubahan");
         accessButton.disabled = !canManageTarget(user);
-        statusButton.hidden = user.username === window.appCurrentUser?.username
-            || (Number(user.accessLevel) <= 1 && currentManagerLevel() !== 0);
-        updateStatusButton(Number(user.active) === 1);
+        updateUserActionButtons(user);
         draftPermissions = safePermissions(user.permissions, Number(user.accessLevel));
         clearMessage();
         (usernameInput.readOnly ? displayNameInput : usernameInput).focus({ preventScroll: true });
@@ -638,7 +751,7 @@ function initializeUserManagement() {
         return ({
             user_add: { label: "Pengguna ditambah", className: "add" },
             user_update: { label: "Pengguna dikemas kini", className: "update" },
-            user_delete: { label: "Akaun dinyahaktifkan", className: "delete" },
+            user_delete: { label: "Akaun dinyahaktifkan atau dipadam", className: "delete" },
             user_approve: { label: "Permohonan diluluskan", className: "add" },
             user_reject: { label: "Permohonan ditolak", className: "delete" }
         })[String(action ?? "").trim().toLowerCase()] || {
@@ -859,10 +972,7 @@ function initializeUserManagement() {
 
     function createAccessRow(page, level) {
         const permission = draftPermissions[page.key];
-        const assignedUnitCode = String(accessTarget?.unit || unitInput.value || "").toUpperCase();
-        const canConfigureEdits =
-            level > 0 && level <= 2
-            || (level === 3 && page.key === `bpaPrograms${assignedUnitCode}`);
+        const canConfigureEdits = level > 0;
         const row = document.createElement("div");
         row.className = "managed-user-access-row";
 
@@ -884,7 +994,7 @@ function initializeUserManagement() {
         row.appendChild(pageLabel);
 
         let actionSwitch;
-        if (page.editable) {
+        if (page.editable && page.key !== "account") {
             const actionLabel = document.createElement("label");
             actionLabel.className = "managed-user-page-action";
             const switchInput = document.createElement("input");
@@ -907,7 +1017,7 @@ function initializeUserManagement() {
         } else {
             const readOnly = document.createElement("span");
             readOnly.className = "managed-user-view-label";
-            readOnly.textContent = "Paparan";
+            readOnly.textContent = page.key === "account" ? page.action : "Paparan";
             row.appendChild(readOnly);
         }
         row.classList.toggle("is-disabled", !permission.access);
@@ -1105,11 +1215,9 @@ function initializeUserManagement() {
                 setDerivedAccessLevel(accessLevel);
                 accessLevelInput.disabled = currentManagerLevel() !== 0 && accessLevel <= 1;
                 accessButton.disabled = !canManageTarget(editingUser);
-                statusButton.hidden = editingUser.username === window.appCurrentUser?.username
-                    || (accessLevel <= 1 && currentManagerLevel() !== 0);
                 draftPermissions = permissions;
                 modalAccessLevel = accessLevel;
-                updateStatusButton(Number(editingUser.active) === 1);
+                updateUserActionButtons(editingUser);
             }
             closeAccessModal();
             showMessage(`Kebenaran ${targetUsername} berjaya disimpan.`, "success");
@@ -1144,7 +1252,8 @@ function initializeUserManagement() {
             });
             user.active = isActive ? 0 : 1;
             if (editingUser?.id === user.id) {
-                updateStatusButton(!isActive);
+                editingUser = { ...editingUser, active: user.active };
+                updateUserActionButtons(editingUser);
             }
             showMessage(`Akaun ${user.username} berjaya ${isActive ? "dinyahaktifkan" : "diaktifkan"}.`, "success");
             await loadUsers();
@@ -1181,6 +1290,27 @@ function initializeUserManagement() {
     statusButton.addEventListener("click", () => {
         if (editingUser) toggleUserStatus(editingUser);
     });
+    deleteButton.addEventListener("click", () => {
+        if (editingUser) openDeleteConfirmation(editingUser);
+    });
+    deleteConfirmationInput.addEventListener("input", () => {
+        deleteError.hidden = true;
+        deleteError.textContent = "";
+        updateDeleteConfirmationButton();
+    });
+    document.getElementById("closeManagedUserDelete").addEventListener("click", closeDeleteConfirmation);
+    confirmDeleteButton.addEventListener("click", confirmManagedUserDelete);
+    deleteModal.addEventListener("click", event => {
+        if (event.target === deleteModal) closeDeleteConfirmation();
+    });
+    deleteModal.addEventListener("close", () => {
+        deleteTarget = null;
+        deleteConfirmationInput.value = "";
+        deleteConfirmationMessage.textContent = "Akaun ini akan dipadam secara kekal. Tindakan ini tidak boleh dibatalkan.";
+        deleteError.hidden = true;
+        deleteError.textContent = "";
+        updateDeleteConfirmationButton();
+    });
     generatePasswordButton.addEventListener("click", generatePassword);
     passwordInput.addEventListener("click", copyGeneratedPassword);
     accessLevelInput.addEventListener("change", () => {
@@ -1191,23 +1321,38 @@ function initializeUserManagement() {
             showMessage("Hanya dev boleh memberikan tahap akses 0.");
             return;
         }
-        draftPermissions = defaultPermissions(nextLevel, unitInput.value);
+        draftPermissions = editingUser && nextLevel !== 2
+            ? defaultPermissions(nextLevel, unitInput.value)
+            : defaultNewUserPermissions(nextLevel, unitInput.value);
         modalAccessLevel = nextLevel;
         clearMessage();
     });
     unitInput.addEventListener("change", () => {
         const level = Number(accessLevelInput.value);
-        if (editingUser) {
-            const unitCode = String(unitInput.value || "").toUpperCase();
-            if (bpaUnits.some(unit => unit.code === unitCode)) {
-                draftPermissions[`bpaDashboard${unitCode}`].access = true;
-                draftPermissions[`bpaPrograms${unitCode}`].access = true;
-                draftPermissions[`bpaPrograms${unitCode}`].edit = true;
-                syncBpaPermissionParents();
+        const unitCode = String(unitInput.value || "").toUpperCase();
+        if (lastSelectedUnitCode && lastSelectedUnitCode !== unitCode) {
+            const dashboardAccessUnits = bpaUnits.filter(unit =>
+                draftPermissions[`bpaDashboard${unit.code}`].access
+            );
+            if (dashboardAccessUnits.length === 1 && dashboardAccessUnits[0].code === lastSelectedUnitCode) {
+                draftPermissions[`bpaDashboard${lastSelectedUnitCode}`].access = false;
             }
-        } else {
-            draftPermissions = defaultPermissions(level, unitInput.value);
+
+            const programAccessUnits = bpaUnits.filter(unit =>
+                draftPermissions[`bpaPrograms${unit.code}`].access
+            );
+            if (programAccessUnits.length === 1 && programAccessUnits[0].code === lastSelectedUnitCode) {
+                draftPermissions[`bpaPrograms${lastSelectedUnitCode}`].access = false;
+                draftPermissions[`bpaPrograms${lastSelectedUnitCode}`].edit = false;
+            }
         }
+        if (bpaUnits.some(unit => unit.code === unitCode)) {
+            if (level !== 2) draftPermissions[`bpaDashboard${unitCode}`].access = true;
+            draftPermissions[`bpaPrograms${unitCode}`].access = true;
+            if (editingUser) draftPermissions[`bpaPrograms${unitCode}`].edit = true;
+        }
+        syncBpaPermissionParents();
+        lastSelectedUnitCode = unitCode;
         modalAccessLevel = level;
     });
     accessButton.addEventListener("click", () => openAccessModal());
@@ -1297,9 +1442,7 @@ function initializeUserManagement() {
                 accessLevelInput.disabled = currentManagerLevel() !== 0 && Number(editingUser.accessLevel) <= 1;
                 accessLevelInput.dispatchEvent(new Event("change", { bubbles: true }));
                 accessButton.disabled = !canManageTarget(editingUser);
-                statusButton.hidden = editingUser.username === window.appCurrentUser?.username
-                    || (Number(editingUser.accessLevel) <= 1 && currentManagerLevel() !== 0);
-                updateStatusButton(Number(editingUser.active) === 1);
+                updateUserActionButtons(editingUser);
                 draftPermissions = safePermissions(editingUser.permissions, Number(editingUser.accessLevel));
             } else {
                 await request("/api/admin/users", {

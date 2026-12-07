@@ -5460,6 +5460,18 @@ thead .row-select-cell.selection-enabled {
     flex-direction: column;
 }
 
+.managed-user-delete-modal {
+    display: none;
+    width: min(520px, calc(100vw - 32px));
+    max-height: min(86vh, 520px);
+    margin: auto;
+    flex-direction: column;
+}
+
+.managed-user-delete-modal[open] {
+    display: flex;
+}
+
 .managed-user-access-modal[open] {
     display: flex;
 }
@@ -5475,6 +5487,66 @@ thead .row-select-cell.selection-enabled {
 
 .managed-user-access-modal .managed-user-access-body {
     padding: 0;
+}
+
+.managed-user-delete-body {
+    flex: 0 0 auto;
+    padding: 22px 24px;
+}
+
+.managed-user-delete-body .form-field {
+    margin: 0;
+}
+
+.managed-user-delete-body input {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.managed-user-delete-error {
+    margin-top: 12px;
+    color: #b42318;
+    font-size: 13px;
+}
+
+.managed-user-delete-modal [hidden] {
+    display: none !important;
+}
+
+.managed-user-delete-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.managed-user-delete-modal .managed-user-delete-action-button {
+    width: 125px;
+    min-width: 125px;
+}
+
+.managed-user-delete-modal .managed-user-delete-confirm {
+    width: 160px;
+    min-width: 160px;
+    border-color: #fecaca;
+    color: #b42318;
+}
+
+.managed-user-delete-modal .managed-user-delete-confirm .budget-list-action-icon {
+    background: #fff1f0;
+    color: #c9372c;
+}
+
+.managed-user-delete-modal .managed-user-delete-confirm:hover:not(:disabled) {
+    border-color: #fca5a5;
+    background: #fff7f6;
+    color: #b91c1c;
+}
+
+.managed-user-delete-modal .managed-user-delete-confirm:disabled {
+    cursor: not-allowed;
+    opacity: .55;
+    transform: none;
+    box-shadow: none;
 }
 
 .managed-user-access-group {
@@ -5676,8 +5748,9 @@ thead .row-select-cell.selection-enabled {
 }
 
 .bpa-create-dialog .managed-user-access-save {
-    width: auto;
-    min-width: 190px;
+    width: max-content;
+    min-width: 0;
+    grid-template-columns: 32px auto;
 }
 
 .permission-read-only [data-permission-edit],
@@ -5736,6 +5809,11 @@ thead .row-select-cell.selection-enabled {
     }
 
     .managed-user-access-modal {
+        width: calc(100vw - 20px);
+        max-height: calc(100dvh - 20px);
+    }
+
+    .managed-user-delete-modal {
         width: calc(100vw - 20px);
         max-height: calc(100dvh - 20px);
     }
@@ -10968,6 +11046,24 @@ body.create-account-document {
     grid-column: 2;
     grid-row: 1;
     text-align: center;
+}
+
+:is(.bpa-create-dialog, .account-settings-card, .dataset-upload-card) .managed-user-delete-button {
+    width: auto;
+    min-width: 190px;
+    border-color: #fecaca;
+    color: #b42318;
+}
+
+:is(.bpa-create-dialog, .account-settings-card, .dataset-upload-card) .managed-user-delete-button .budget-list-action-icon {
+    background: #fff1f0;
+    color: #c9372c;
+}
+
+:is(.bpa-create-dialog, .account-settings-card, .dataset-upload-card) .managed-user-delete-button:hover {
+    border-color: #fca5a5;
+    background: #fff7f6;
+    color: #b91c1c;
 }
 
 .bpa-create-dialog--unit-program {
