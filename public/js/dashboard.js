@@ -302,9 +302,9 @@ async function initializeDashboard(animateCharts = false, resetToDefault = false
         setupDashboardStatCards();
         document.getElementById("programChartBackButton")?.addEventListener("click", () => {
             participantProgramDrilldown = null;
-            updateCharts();
+            updateCharts(false, true);
         });
-        tableSearch?.addEventListener("input", applyFilters);
+        tableSearch?.addEventListener("input", () => applyFilters());
         pageSizeSelect?.addEventListener("change", () => {
             pageSize = Number(pageSizeSelect.value);
             currentPage = 1;
@@ -312,7 +312,7 @@ async function initializeDashboard(animateCharts = false, resetToDefault = false
         });
         picSelect?.addEventListener("change", () => {
             selectedPIC = picSelect.value;
-            applyFilters();
+            applyFilters(true);
         });
         document.addEventListener("change", event => {
             let animateUnitChange = false;
@@ -327,7 +327,7 @@ async function initializeDashboard(animateCharts = false, resetToDefault = false
             }
             participantProgramDrilldown = null;
             updateParticipantFilterStatCards(true, animateUnitChange);
-            updateCharts();
+            updateCharts(false, true);
         });
     }
 
@@ -893,7 +893,7 @@ function setDashboardMode(mode, animateEntrance = true, animateParticipantStats 
     filteredRows = [...currentRows];
     renderTable();
     renderAnalysis();
-    updateCharts(animateEntrance);
+    updateCharts(animateEntrance, true);
 }
 
 function getHeaders() {
@@ -1036,7 +1036,7 @@ function handleChartEntrySelection(entry, columnIndex) {
                 key: entry[2],
                 label: value
             };
-            window.requestAnimationFrame(() => updateCharts(true));
+            window.requestAnimationFrame(() => updateCharts(false, true));
         } else {
             openChartFilter(columnIndex, entry[3]);
         }
@@ -1189,7 +1189,7 @@ function updateRecipientStatCards() {
     });
 }
 
-function applyFilters() {
+function applyFilters(animateChartDataInPlace = false) {
     updateRecipientCardPic();
     updateRecipientStatCards();
     filteredRows =
@@ -1199,7 +1199,7 @@ function applyFilters() {
 
     renderTable();
     renderAnalysis();
-    updateCharts();
+    updateCharts(false, animateChartDataInPlace);
 }
 
 function renderTable() {
@@ -2558,12 +2558,12 @@ function destroyCharts() {
     updatePieTotal(0);
 }
 
-function updateCharts(animateEntrance = false) {
+function updateCharts(animateEntrance = false, animateDataInPlace = false) {
     if (animateEntrance) {
         animateUppChartAreas();
     }
-    updateBarChart(animateEntrance);
-    updatePieChart(animateEntrance);
+    updateBarChart(animateEntrance, animateDataInPlace);
+    updatePieChart(animateEntrance, animateDataInPlace);
 }
 
 function animatePieChartOut(chart) {
@@ -2620,7 +2620,7 @@ function animatePieChartOut(chart) {
     chart.update();
 }
 
-function updateBarChart(animateEntrance = false) {
+function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
     barLegend.innerHTML =
         "";
 
@@ -2739,7 +2739,7 @@ function updateBarChart(animateEntrance = false) {
         barChart.data.datasets[0]?.data.length === values.length &&
         values.every((value, index) => barChart.data.datasets[0].data[index] === value);
 
-    if (hasSameData && !animateEntrance) {
+    if (hasSameData && !animateEntrance && !animateDataInPlace) {
         barChart.resize();
         barChart.options.scales.x.ticks.display =
             !shouldHideBarXAxisLabels(labels, canvas);
@@ -2750,6 +2750,32 @@ function updateBarChart(animateEntrance = false) {
             false
         );
         barChartViewKey = viewKey;
+        return;
+    }
+
+    if (barChart && animateDataInPlace) {
+        finishDashboardBarChartEntrance(canvas);
+        const shouldAnimate = !shouldReduceDashboardMotion();
+        barChart.options.animation = {
+            ...barChart.options.animation,
+            duration: shouldAnimate ? 1300 : 0,
+            easing: "easeOutCubic"
+        };
+        barChart.options.onClick = (event, elements) => {
+            handleChartEntrySelection(
+                entries[elements[0]?.index],
+                columnIndex
+            );
+        };
+        barChart.options.scales.x.ticks.display =
+            !shouldHideBarXAxisLabels(labels, canvas);
+        barChart.data.labels = labels;
+        barChart.data.datasets[0].data = values;
+        barChart.data.datasets[0].backgroundColor = chartColors(labels);
+        if (hasSameData && shouldAnimate) barChart.reset();
+        barChart.update();
+        barChartViewKey = viewKey;
+        renderCategoryLegend(barLegend, entries, false);
         return;
     }
 
@@ -2874,7 +2900,7 @@ function updateDashboardChartHeader(title, titleText, description, descriptionTe
     });
 }
 
-function updatePieChart(animateEntrance = false) {
+function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
     pieLegend.innerHTML =
         "";
 
@@ -2901,7 +2927,9 @@ function updatePieChart(animateEntrance = false) {
         pieChart = registeredChart || null;
     }
     if (pieChartExitInProgress) {
-        return;
+        if (!animateDataInPlace) return;
+        pieChartExitVersion += 1;
+        pieChartExitInProgress = false;
     }
 
     const wrapper =
@@ -2998,9 +3026,37 @@ function updatePieChart(animateEntrance = false) {
         pieChart.data.datasets[0]?.data.length === values.length &&
         values.every((value, index) => pieChart.data.datasets[0].data[index] === value);
 
-    if (hasSameData && !animateEntrance) {
+    if (hasSameData && !animateEntrance && !animateDataInPlace) {
         pieChart.resize();
         pieChart.update("none");
+        return;
+    }
+
+    if (pieChart && animateDataInPlace) {
+        const shouldAnimate = !shouldReduceDashboardMotion();
+        pieChart.options.animation = {
+            ...pieChart.options.animation,
+            duration: shouldAnimate ? 1100 : 0,
+            animateRotate: true,
+            animateScale: false
+        };
+        pieChart.options.onClick = (event, elements) => {
+            handleChartEntrySelection(
+                entries[elements[0]?.index],
+                columnIndex
+            );
+        };
+        pieChart.options.plugins.tooltip.callbacks.label = context => {
+            const percentage = total
+                ? (context.parsed / total * 100).toFixed(1)
+                : "0.0";
+            return `Peratusan: ${percentage}% (${context.parsed.toLocaleString()})`;
+        };
+        pieChart.data.labels = labels;
+        pieChart.data.datasets[0].data = values;
+        pieChart.data.datasets[0].backgroundColor = chartColors(labels);
+        if (hasSameData && shouldAnimate) pieChart.reset();
+        pieChart.update();
         return;
     }
 

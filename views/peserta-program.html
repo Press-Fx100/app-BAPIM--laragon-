@@ -141,20 +141,29 @@
         </div>
     </div>
 
-    <dialog id="participantProgramsDialog" class="bpa-create-dialog bpa-create-dialog--structured participant-programs-dialog"
-        aria-labelledby="participantProgramsTitle" aria-describedby="participantProgramsSubtitle">
+    <dialog id="participantListProgramsDialog" class="bpa-create-dialog bpa-create-dialog--structured participant-programs-dialog"
+        aria-labelledby="participantListProgramsTitle"
+        aria-describedby="participantListProgramsSubtitle participantListProgramsSource">
         <header class="bpa-create-dialog__header">
             <div class="bpa-create-dialog__heading">
-                <h2 id="participantProgramsTitle">Program Disertai</h2>
-                <p id="participantProgramsSubtitle" class="bpa-create-dialog__subtitle">
+                <h2 id="participantListProgramsTitle">Program Disertai</h2>
+                <p id="participantListProgramsSubtitle" class="bpa-create-dialog__subtitle">
                     Senarai program peserta.
                 </p>
             </div>
-            <button type="button" id="closeParticipantPrograms" class="bpa-create-dialog__close"
+            <button type="button" id="closeParticipantListPrograms" class="bpa-create-dialog__close"
                 aria-label="Tutup senarai program">&times;</button>
         </header>
         <div class="bpa-create-dialog__body participant-programs-body">
-            <ul id="participantProgramsList" class="participant-programs-list"></ul>
+            <p id="participantListProgramsSource" class="participant-program-source-hint"></p>
+            <ul id="participantListPrograms" class="participant-programs-list"></ul>
+            <button type="button" id="addParticipantListProgram" class="participant-program-add-button"
+                data-permission-edit="participants" aria-label="Tambah program" title="Tambah program" hidden>
+                <i class="bi bi-plus-lg" aria-hidden="true"></i>
+            </button>
+            <p id="participantListProgramsSaveHint" class="participant-program-save-hint" hidden>
+                Tutup senarai program, kemudian tekan Simpan untuk menyimpan perubahan.
+            </p>
         </div>
     </dialog>
 </main>

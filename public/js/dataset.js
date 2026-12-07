@@ -690,6 +690,9 @@ let datasetProgramsRow = null;
 let datasetProgramsSourceIndex = -1;
 let datasetProgramsOriginalValue = "";
 let datasetProgramsParticipantName = "";
+let datasetProgramsSharedChanges = new Map();
+let datasetProgramsClosePromise = null;
+let datasetProgramRenamePromptPromise = null;
 
 let chartFilterColumn = "";
 let chartFilterValue = "";
@@ -1885,6 +1888,7 @@ function openDatasetProgramsModal(row) {
     datasetProgramsSourceIndex = programColumn.sourceIndex;
     datasetProgramsOriginalValue = rawPrograms;
     datasetProgramsParticipantName = participantName;
+    datasetProgramsSharedChanges = new Map();
 
     title.textContent = "Program Disertai";
     subtitle.textContent = `${participantName} · ${new Set(programs).size} program`;
@@ -1892,7 +1896,7 @@ function openDatasetProgramsModal(row) {
     list.classList.toggle("is-editing", canEdit);
 
     if (canEdit) {
-        programs.forEach(program => appendDatasetProgramInput(program));
+        programs.forEach(program => appendDatasetProgramInput(program, program));
         if (!programs.length) showEmptyDatasetPrograms();
     } else if (programs.length) {
         programs.forEach(program => {
@@ -1920,7 +1924,7 @@ function showEmptyDatasetPrograms() {
     list.appendChild(item);
 }
 
-function appendDatasetProgramInput(value = "") {
+function appendDatasetProgramInput(value = "", originalValue = value) {
     const list = document.getElementById("participantProgramsList");
     if (!list) return;
 
@@ -1931,6 +1935,9 @@ function appendDatasetProgramInput(value = "") {
     input.type = "text";
     input.className = "form-control participant-program-input";
     input.dataset.programEntry = "true";
+    input.dataset.originalProgram = originalValue;
+    input.dataset.lastProgramValue = value;
+    input.dataset.sharedProgramName = originalValue;
     input.value = value;
     input.setAttribute("aria-label", "Nama program");
 
@@ -1951,6 +1958,102 @@ function getDatasetProgramsDraft() {
     )]
         .map(input => input.value.trim())
         .filter(Boolean);
+}
+
+function replaceDatasetProgramNames(value, renames) {
+    const replacements = new Map(renames.map(({ oldName, newName }) => [
+        oldName.toLowerCase(),
+        newName
+    ]));
+
+    return String(value ?? "")
+        .split(",")
+        .map(program => {
+            const replacement = replacements.get(program.trim().toLowerCase());
+            if (replacement === undefined) return program;
+
+            const leadingWhitespace = program.match(/^\s*/)[0];
+            const trailingWhitespace = program.match(/\s*$/)[0];
+            return `${leadingWhitespace}${replacement}${trailingWhitespace}`;
+        })
+        .join(",");
+}
+
+function handleDatasetProgramNameChange(input) {
+    stageDatasetProgramsDraft();
+    const newName = input.value.trim();
+    const previousName = String(input.dataset.lastProgramValue ?? "").trim();
+    const sharedName = String(input.dataset.sharedProgramName ?? "").trim();
+    input.dataset.lastProgramValue = newName;
+
+    if (
+        newName === previousName ||
+        !sharedName ||
+        !newName ||
+        sharedName === newName
+    ) return;
+
+    const rowIndex = rows.indexOf(datasetProgramsRow);
+    const sharedChanges = [];
+    rows.forEach((row, sharedRowIndex) => {
+        if (sharedRowIndex === rowIndex) return;
+
+        const oldValue = String(row[datasetProgramsSourceIndex] ?? "");
+        const newValue = replaceDatasetProgramNames(oldValue, [{
+            oldName: sharedName,
+            newName
+        }]);
+        if (oldValue !== newValue) {
+            sharedChanges.push({
+                rowIndex: sharedRowIndex,
+                columnIndex: datasetProgramsSourceIndex,
+                oldValue,
+                newValue
+            });
+        }
+    });
+
+    if (!sharedChanges.length) return;
+
+    const pending = (async () => {
+        const countLabel = sharedChanges.length === 1
+            ? "1 peserta lain"
+            : `${sharedChanges.length} peserta lain`;
+        const accepted = await window.confirmBpaAction({
+            titleText: "Tukar nama program untuk semua peserta?",
+            messageText: `Nama program "${sharedName}" digunakan oleh ${countLabel}. Adakah anda mahu menggunakan nama baharu untuk semua peserta tersebut?`,
+            confirmText: "Semua peserta",
+            cancelText: "Peserta ini sahaja"
+        });
+        if (!accepted) return;
+
+        sharedChanges.forEach(change => {
+            const previousChange = datasetProgramsSharedChanges.get(change.rowIndex);
+            const originalValue = previousChange?.oldValue ?? change.oldValue;
+            if (originalValue === change.newValue) {
+                datasetProgramsSharedChanges.delete(change.rowIndex);
+            } else {
+                datasetProgramsSharedChanges.set(change.rowIndex, {
+                    ...change,
+                    oldValue: originalValue
+                });
+            }
+            rows[change.rowIndex][change.columnIndex] = change.newValue;
+        });
+        input.dataset.sharedProgramName = newName;
+        checkForChanges();
+    })();
+
+    const tracked = pending.catch(error => {
+        console.error("Dataset program rename confirmation error:", error);
+        window.showAppAlert?.("Gagal mengemas kini nama program peserta.", "error");
+    });
+    datasetProgramRenamePromptPromise = tracked;
+    tracked.then(() => {
+        if (datasetProgramRenamePromptPromise === tracked) {
+            datasetProgramRenamePromptPromise = null;
+        }
+    });
 }
 
 function stageDatasetProgramsDraft() {
@@ -1996,48 +2099,99 @@ function updateDatasetProgramsList() {
     stageDatasetProgramsDraft();
 }
 
-function recordDatasetProgramsEdit() {
+async function handlePendingDatasetProgramRenames() {
+    const inputs = document.querySelectorAll(
+        "#participantProgramsList input[data-program-entry]"
+    );
+    for (const input of inputs) {
+        const currentValue = input.value.trim();
+        const lastValue = String(input.dataset.lastProgramValue ?? "").trim();
+        if (currentValue !== lastValue) {
+            handleDatasetProgramNameChange(input);
+            await datasetProgramRenamePromptPromise;
+        }
+    }
+    await datasetProgramRenamePromptPromise;
+}
+
+async function recordDatasetProgramsEdit() {
     const rowIndex = rows.indexOf(datasetProgramsRow);
     if (rowIndex < 0 || datasetProgramsSourceIndex < 0) return;
 
     const newValue = String(
         datasetProgramsRow[datasetProgramsSourceIndex] ?? ""
     );
-    if (newValue === datasetProgramsOriginalValue) return;
-
-    addHistory({
-        type: "edit",
-        rowIndex,
-        columnIndex: datasetProgramsSourceIndex,
-        oldValue: datasetProgramsOriginalValue,
-        newValue
+    const changes = [];
+    if (newValue !== datasetProgramsOriginalValue) {
+        changes.push({
+            rowIndex,
+            columnIndex: datasetProgramsSourceIndex,
+            oldValue: datasetProgramsOriginalValue,
+            newValue
+        });
+    }
+    datasetProgramsSharedChanges.forEach(change => {
+        const currentValue = String(rows[change.rowIndex]?.[change.columnIndex] ?? "");
+        if (currentValue !== change.oldValue) {
+            changes.push({
+                ...change,
+                newValue: currentValue
+            });
+        }
     });
+    datasetProgramsSharedChanges.clear();
+    if (!changes.length) return;
+
+    if (changes.length === 1) {
+        addHistory({
+            type: "edit",
+            ...changes[0]
+        });
+    } else {
+        addHistory({
+            type: "multiEdit",
+            changes
+        });
+    }
 }
 
-function closeDatasetProgramsModal() {
+async function closeDatasetProgramsModal() {
     const dialog = document.getElementById("participantProgramsDialog");
+    if (datasetProgramsClosePromise) return datasetProgramsClosePromise;
     if (!dialog?.open || dialog.classList.contains("is-closing") || savingChanges) return;
 
-    recordDatasetProgramsEdit();
-    applyFilters();
-    renderTable();
-    dialog.classList.add("is-closing");
-    let finished = false;
-    const finish = () => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timeout);
-        dialog.removeEventListener("animationend", onAnimationEnd);
-        if (dialog.open) dialog.close();
-        dialog.classList.remove("is-closing");
-    };
-    const onAnimationEnd = event => {
-        if (event.target === dialog && event.animationName === "bpa-create-dialog-exit") {
-            finish();
-        }
-    };
-    const timeout = window.setTimeout(finish, 250);
-    dialog.addEventListener("animationend", onAnimationEnd);
+    datasetProgramsClosePromise = (async () => {
+        await handlePendingDatasetProgramRenames();
+        await recordDatasetProgramsEdit();
+        applyFilters();
+        renderTable();
+        dialog.classList.add("is-closing");
+        await new Promise(resolve => {
+            let finished = false;
+            const finish = () => {
+                if (finished) return;
+                finished = true;
+                clearTimeout(timeout);
+                dialog.removeEventListener("animationend", onAnimationEnd);
+                if (dialog.open) dialog.close();
+                dialog.classList.remove("is-closing");
+                resolve();
+            };
+            const onAnimationEnd = event => {
+                if (event.target === dialog && event.animationName === "bpa-create-dialog-exit") {
+                    finish();
+                }
+            };
+            const timeout = window.setTimeout(finish, 250);
+            dialog.addEventListener("animationend", onAnimationEnd);
+        });
+    })();
+
+    try {
+        await datasetProgramsClosePromise;
+    } finally {
+        datasetProgramsClosePromise = null;
+    }
 }
 
 function toggleDeleteRow(rowIndex) {
@@ -4429,6 +4583,9 @@ async function refreshDatasetHeader() {
 }
 
 async function saveDataset() {
+    if (document.getElementById("participantProgramsDialog")?.open) {
+        await closeDatasetProgramsModal();
+    }
     finishEditingCell();
     checkForChanges();
 
@@ -5072,6 +5229,12 @@ function bindDatasetViewEvents(detailView) {
 
     document.getElementById("participantProgramsList")
         ?.addEventListener("input", stageDatasetProgramsDraft);
+
+    document.getElementById("participantProgramsList")
+        ?.addEventListener("change", event => {
+            const input = event.target.closest("input[data-program-entry]");
+            if (input) handleDatasetProgramNameChange(input);
+        });
 
     document.getElementById("participantProgramsList")
         ?.addEventListener("click", event => {

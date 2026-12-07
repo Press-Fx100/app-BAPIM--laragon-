@@ -12,13 +12,21 @@
     }) {
         return new Promise(resolve => {
             const activeElement = document.activeElement;
+            const hasOpenDialog = Boolean(document.querySelector("dialog[open]"));
             const id = `bpa-confirmation-${++confirmationId}`;
-            const overlay = document.createElement("div");
-            overlay.className = "delete-confirmation-overlay";
-            overlay.setAttribute("aria-hidden", "false");
+            const overlay = hasOpenDialog
+                ? null
+                : document.createElement("div");
+            if (overlay) {
+                overlay.className = "delete-confirmation-overlay";
+                overlay.setAttribute("aria-hidden", "false");
+            }
 
-            const dialog = document.createElement("div");
+            const dialog = document.createElement(hasOpenDialog ? "dialog" : "div");
             dialog.className = "delete-confirmation sku-delete-confirmation";
+            if (hasOpenDialog) {
+                dialog.classList.add("bpa-nested-confirmation");
+            }
             if (variant === "app-update") {
                 dialog.classList.add("app-update-confirmation");
             }
@@ -58,14 +66,21 @@
             actions.append(cancel, confirm);
             content.append(title, message, actions);
             dialog.append(icon, content);
-            document.body.append(overlay, dialog);
+            if (overlay) document.body.append(overlay);
+            document.body.append(dialog);
+            if (dialog instanceof HTMLDialogElement) {
+                dialog.showModal();
+            }
 
             let settled = false;
             const finish = accepted => {
                 if (settled) return;
                 settled = true;
                 document.removeEventListener("keydown", onKeyDown, true);
-                overlay.remove();
+                if (dialog instanceof HTMLDialogElement && dialog.open) {
+                    dialog.close();
+                }
+                overlay?.remove();
                 dialog.remove();
                 if (activeElement instanceof HTMLElement && activeElement.isConnected) {
                     activeElement.focus({ preventScroll: true });
@@ -80,10 +95,10 @@
 
             cancel.addEventListener("click", () => finish(false));
             confirm.addEventListener("click", () => finish(true));
-            overlay.addEventListener("click", () => finish(false));
+            overlay?.addEventListener("click", () => finish(false));
             document.addEventListener("keydown", onKeyDown, true);
             requestAnimationFrame(() => {
-                overlay.classList.add("show");
+                overlay?.classList.add("show");
                 dialog.classList.add("show");
                 cancel.focus();
             });

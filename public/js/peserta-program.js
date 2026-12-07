@@ -34,6 +34,11 @@
     let redoStack = [];
     let documentEventsBound = false;
     let suggestionState = null;
+    let programsModalRow = null;
+    let programsModalCanEdit = false;
+    let programsModalOriginals = new Map();
+    let programsRenamePromptPromise = null;
+    let programsModalClosePromise = null;
 
     const rowKey = row => `${row.kadPengenalan}:${(row.sourceRecords || [])
         .map(record => `${record.datasetId}:${record.rowIndex}`).join(",")}`;
@@ -70,7 +75,7 @@
         const body = $("participantTableBody");
         if (!body || body.dataset.ready === "true") return;
         body.dataset.ready = "true";
-        ["participantAddForm", "participantProgramsDialog"].forEach(id => {
+        ["participantAddForm", "participantListProgramsDialog"].forEach(id => {
             const overlay = $(id);
             if (overlay && overlay.parentElement !== document.body) {
                 document.body.appendChild(overlay);
@@ -100,6 +105,8 @@
         redoStack = [];
         window.hasUnsavedTableChanges = () =>
             pendingChanges.size > 0 ||
+            hasPendingProgramsDraft() ||
+            Boolean(programsRenamePromptPromise) ||
             Boolean(editingCell && editingCell.cell.querySelector(".inline-edit-input")?.value !== editingCell.oldValue);
         window.isSavingTableChanges = () => savingChanges;
         window.resetTableState = () => {
@@ -134,19 +141,35 @@
         ["First", "Previous", "Next", "Last"].forEach(name =>
             $(`participant${name}Page`).addEventListener("click", () => changePage(name))
         );
-        $("closeParticipantPrograms")?.addEventListener("click", closeProgramsModal);
-        $("participantProgramsDialog")?.addEventListener("cancel", event => {
-            event.preventDefault();
-            closeProgramsModal();
+        $("closeParticipantListPrograms")?.addEventListener("click", () => {
+            closeProgramsModal().catch(showError);
         });
-        $("participantProgramsDialog")?.addEventListener("click", event => {
-            const dialog = $("participantProgramsDialog");
+        $("participantListProgramsDialog")?.addEventListener("cancel", event => {
+            event.preventDefault();
+            closeProgramsModal().catch(showError);
+        });
+        $("participantListProgramsDialog")?.addEventListener("click", event => {
+            const dialog = $("participantListProgramsDialog");
             if (event.target !== dialog) return;
             const bounds = dialog.getBoundingClientRect();
             if (event.clientX < bounds.left || event.clientX > bounds.right
                 || event.clientY < bounds.top || event.clientY > bounds.bottom) {
-                closeProgramsModal();
+                closeProgramsModal().catch(showError);
             }
+        });
+        $("addParticipantListProgram")?.addEventListener("click", () => {
+            appendParticipantProgramInput()?.focus();
+        });
+        $("participantListPrograms")?.addEventListener("change", event => {
+            const input = event.target.closest("input[data-program-entry]");
+            if (input) handleParticipantProgramNameChange(input).catch(showError);
+        });
+        $("participantListPrograms")?.addEventListener("click", event => {
+            const removeButton = event.target.closest("[data-remove-program]");
+            if (!removeButton) return;
+            removeButton.closest("li")?.remove();
+            stageParticipantProgramsDraft();
+            applyFilters();
         });
         if (!documentEventsBound) {
             document.addEventListener("click", closeMenus);
@@ -172,8 +195,8 @@
             (pathname === "/penerima-peserta" && $("participantTableBody"))
         ) return;
         closeAddForm();
-        closeProgramsModal();
-        ["participantAddForm", "participantProgramsDialog"].forEach(id => {
+        closeProgramsModal().catch(showError);
+        ["participantAddForm", "participantListProgramsDialog"].forEach(id => {
             const overlay = $(id);
             if (overlay?.parentElement === document.body) overlay.remove();
         });
@@ -425,23 +448,44 @@
     }
 
     function openProgramsModal(row) {
-        const dialog = $("participantProgramsDialog");
-        const title = $("participantProgramsTitle");
-        const subtitle = $("participantProgramsSubtitle");
-        const list = $("participantProgramsList");
-        if (!dialog || !title || !subtitle || !list) return;
+        const dialog = $("participantListProgramsDialog");
+        const title = $("participantListProgramsTitle");
+        const subtitle = $("participantListProgramsSubtitle");
+        const sourceHint = $("participantListProgramsSource");
+        const list = $("participantListPrograms");
+        if (!dialog || !title || !subtitle || !sourceHint || !list) return;
 
-        const programs = Array.isArray(row.programs) ? row.programs : [];
+        const programs = normalizeProgramList(row.programs);
+        const canEdit = typeof window.canEditAppPage === "function" &&
+            window.canEditAppPage("participants");
+        const sourceFiles = Array.isArray(row.sourceFiles)
+            ? row.sourceFiles
+            : row.sourceFile ? [row.sourceFile] : [];
+        programsModalRow = row;
+        programsModalCanEdit = canEdit;
+        programsModalOriginals = new Map();
         title.textContent = "Program Disertai";
         subtitle.textContent = `${row.nama || row.kadPengenalan || "Peserta"} · ${programs.length} program`;
+        sourceHint.textContent = sourceFiles.length
+            ? canEdit
+                ? `Apabila disimpan, perubahan program akan dikemas kini dalam semua fail sumber peserta ini: ${sourceFiles.join(", ")}`
+                : `Fail sumber peserta ini: ${sourceFiles.join(", ")}`
+            : "Fail sumber tidak diketahui.";
         list.replaceChildren();
+        list.classList.toggle("is-editing", canEdit);
+        $("addParticipantListProgram").hidden = !canEdit;
+        $("participantListProgramsSaveHint").hidden = !canEdit;
         if (programs.length) {
             programs.forEach(program => {
-                const item = document.createElement("li");
-                item.textContent = String(program);
-                list.appendChild(item);
+                if (canEdit) {
+                    appendParticipantProgramInput(program, program);
+                } else {
+                    const item = document.createElement("li");
+                    item.textContent = program;
+                    list.appendChild(item);
+                }
             });
-        } else {
+        } else if (!canEdit) {
             const item = document.createElement("li");
             item.textContent = "Tiada program disenaraikan.";
             item.className = "participant-programs-empty";
@@ -450,30 +494,246 @@
 
         dialog.classList.remove("is-closing");
         if (!dialog.open) dialog.showModal();
-        $("closeParticipantPrograms")?.focus();
+        $("closeParticipantListPrograms")?.focus();
     }
 
-    function closeProgramsModal() {
-        const dialog = $("participantProgramsDialog");
+    function normalizeProgramList(value) {
+        const values = Array.isArray(value)
+            ? value
+            : String(value ?? "").split(",");
+        const normalized = [];
+        values.forEach(item => {
+            const name = String(item ?? "").trim();
+            if (
+                name &&
+                !normalized.some(existing => existing.toLowerCase() === name.toLowerCase())
+            ) {
+                normalized.push(name);
+            }
+        });
+        return normalized;
+    }
+
+    function sameProgramLists(first, second) {
+        const normalizedFirst = normalizeProgramList(first);
+        const normalizedSecond = normalizeProgramList(second);
+        return normalizedFirst.length === normalizedSecond.length &&
+            normalizedFirst.every((name, index) => name === normalizedSecond[index]);
+    }
+
+    function appendParticipantProgramInput(value = "", originalValue = value) {
+        const list = $("participantListPrograms");
+        if (!list) return;
+        list.querySelector(".participant-programs-empty")?.remove();
+
+        const item = document.createElement("li");
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "form-control participant-program-input";
+        input.dataset.programEntry = "true";
+        input.dataset.originalProgram = originalValue;
+        input.dataset.sharedProgramName = originalValue;
+        input.dataset.lastProgramValue = value;
+        input.value = value;
+        input.setAttribute("aria-label", "Nama program");
+
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "participant-program-remove";
+        removeButton.dataset.removeProgram = "true";
+        removeButton.setAttribute("aria-label", "Buang program");
+        removeButton.innerHTML = '<i class="bi bi-trash3" aria-hidden="true"></i>';
+
+        item.append(input, removeButton);
+        list.appendChild(item);
+        return input;
+    }
+
+    function getParticipantProgramsDraft() {
+        return [...$("participantListPrograms").querySelectorAll(
+            "input[data-program-entry]"
+        )]
+            .map(input => input.value.trim())
+            .filter(Boolean);
+    }
+
+    function recordProgramsModalOriginal(row) {
+        if (!programsModalOriginals.has(row)) {
+            programsModalOriginals.set(row, normalizeProgramList(row.programs));
+        }
+    }
+
+    function stageParticipantPrograms(row, value) {
+        const programs = normalizeProgramList(value);
+        const key = `${rowKey(row)}:programs`;
+        const existing = pendingChanges.get(key);
+        const oldValue = existing?.oldValue ?? normalizeProgramList(row.programs);
+        row.programs = programs;
+        row.jumlahProgram = programs.length;
+        if (sameProgramLists(programs, oldValue)) {
+            pendingChanges.delete(key);
+        } else {
+            pendingChanges.set(key, {
+                row,
+                key: "programs",
+                oldValue: normalizeProgramList(oldValue),
+                newValue: programs
+            });
+        }
+    }
+
+    function stageParticipantProgramsDraft() {
+        if (!programsModalCanEdit || !programsModalRow) return;
+        recordProgramsModalOriginal(programsModalRow);
+        const programs = getParticipantProgramsDraft();
+        stageParticipantPrograms(programsModalRow, programs);
+        $("participantListProgramsSubtitle").textContent =
+            `${programsModalRow.nama || programsModalRow.kadPengenalan || "Peserta"} · ${programs.length} program`;
+    }
+
+    function hasPendingProgramsDraft() {
+        const dialog = $("participantListProgramsDialog");
+        if (!programsModalCanEdit || !dialog?.open || !programsModalRow) return false;
+        const draft = getParticipantProgramsDraft();
+        const inputsChanged = [...$("participantListPrograms").querySelectorAll(
+            "input[data-program-entry]"
+        )].some(input =>
+            input.value.trim() !== String(input.dataset.lastProgramValue ?? "").trim()
+        );
+        return inputsChanged || !sameProgramLists(draft, programsModalRow.programs);
+    }
+
+    function replaceParticipantProgramName(programs, oldName, newName) {
+        const replaced = normalizeProgramList(programs).map(program =>
+            program.trim().toLowerCase() === oldName.trim().toLowerCase()
+                ? newName.trim()
+                : program
+        );
+        return normalizeProgramList(replaced);
+    }
+
+    async function handleParticipantProgramNameChange(input) {
+        const newName = input.value.trim();
+        const previousName = String(input.dataset.lastProgramValue ?? "").trim();
+        const sharedName = String(input.dataset.sharedProgramName ?? "").trim();
+        input.dataset.lastProgramValue = newName;
+        stageParticipantProgramsDraft();
+        applyFilters();
+
+        if (!sharedName || !newName || newName === previousName || sharedName === newName) {
+            return;
+        }
+
+        const matchingRows = rows.filter(row =>
+            row !== programsModalRow &&
+            normalizeProgramList(row.programs).some(program =>
+                program.trim().toLowerCase() === sharedName.toLowerCase()
+            )
+        );
+        if (!matchingRows.length) return;
+
+        const pending = (async () => {
+            const countLabel = matchingRows.length === 1
+                ? "1 peserta lain"
+                : `${matchingRows.length} peserta lain`;
+            const accepted = await window.confirmBpaAction({
+                titleText: "Tukar nama program untuk semua peserta?",
+                messageText: `Nama program "${sharedName}" digunakan oleh ${countLabel}. Adakah anda mahu menggunakan nama baharu untuk semua peserta tersebut?`,
+                confirmText: "Semua peserta",
+                cancelText: "Peserta ini sahaja"
+            });
+            if (!accepted) return;
+
+            matchingRows.forEach(row => {
+                recordProgramsModalOriginal(row);
+                stageParticipantPrograms(
+                    row,
+                    replaceParticipantProgramName(row.programs, sharedName, newName)
+                );
+            });
+            input.dataset.originalProgram = newName;
+            input.dataset.sharedProgramName = newName;
+            applyFilters();
+        })();
+        const tracked = pending.catch(showError);
+        programsRenamePromptPromise = tracked;
+        tracked.then(() => {
+            if (programsRenamePromptPromise === tracked) {
+                programsRenamePromptPromise = null;
+            }
+        });
+    }
+
+    async function handlePendingProgramInputChanges() {
+        if (!programsModalCanEdit) return;
+        const inputs = $("participantListPrograms").querySelectorAll(
+            "input[data-program-entry]"
+        );
+        for (const input of inputs) {
+            if (
+                input.value.trim() !==
+                String(input.dataset.lastProgramValue ?? "").trim()
+            ) {
+                await handleParticipantProgramNameChange(input);
+                await programsRenamePromptPromise;
+            }
+        }
+        await programsRenamePromptPromise;
+        stageParticipantProgramsDraft();
+        applyFilters();
+    }
+
+    function recordProgramsModalHistory() {
+        const changes = [...programsModalOriginals.entries()]
+            .filter(([row, oldValue]) => !sameProgramLists(oldValue, row.programs))
+            .map(([row, oldValue]) => ({
+                row,
+                key: "programs",
+                oldValue: normalizeProgramList(oldValue),
+                newValue: normalizeProgramList(row.programs)
+            }));
+        programsModalOriginals.clear();
+        if (changes.length) pushHistory({ type: "changes", changes });
+    }
+
+    async function closeProgramsModal() {
+        const dialog = $("participantListProgramsDialog");
+        if (programsModalClosePromise) return programsModalClosePromise;
         if (!dialog?.open || dialog.classList.contains("is-closing")) return;
 
-        dialog.classList.add("is-closing");
-        let finished = false;
-        const finish = () => {
-            if (finished) return;
-            finished = true;
-            clearTimeout(timeout);
-            dialog.removeEventListener("animationend", onAnimationEnd);
-            if (dialog.open) dialog.close();
-            dialog.classList.remove("is-closing");
-        };
-        const onAnimationEnd = event => {
-            if (event.target === dialog && event.animationName === "bpa-create-dialog-exit") {
-                finish();
-            }
-        };
-        const timeout = window.setTimeout(finish, 250);
-        dialog.addEventListener("animationend", onAnimationEnd);
+        programsModalClosePromise = (async () => {
+            await handlePendingProgramInputChanges();
+            recordProgramsModalHistory();
+            applyFilters();
+            dialog.classList.add("is-closing");
+            await new Promise(resolve => {
+                let finished = false;
+                const finish = () => {
+                    if (finished) return;
+                    finished = true;
+                    clearTimeout(timeout);
+                    dialog.removeEventListener("animationend", onAnimationEnd);
+                    if (dialog.open) dialog.close();
+                    dialog.classList.remove("is-closing");
+                    resolve();
+                };
+                const onAnimationEnd = event => {
+                    if (event.target === dialog && event.animationName === "bpa-create-dialog-exit") {
+                        finish();
+                    }
+                };
+                const timeout = window.setTimeout(finish, 250);
+                dialog.addEventListener("animationend", onAnimationEnd);
+            });
+            programsModalRow = null;
+            programsModalCanEdit = false;
+        })();
+
+        try {
+            await programsModalClosePromise;
+        } finally {
+            programsModalClosePromise = null;
+        }
     }
 
     function appendHeader(row, label, columnIndex) {
@@ -933,10 +1193,10 @@
     }
 
     function handleKeyboard(event) {
-        const programsDialog = $("participantProgramsDialog");
+        const programsDialog = $("participantListProgramsDialog");
         if (event.key === "Escape" && programsDialog?.open) {
             event.preventDefault();
-            closeProgramsModal();
+            closeProgramsModal().catch(showError);
             return;
         }
         if (programsDialog?.open) return;
@@ -1082,6 +1342,26 @@
     }
 
     async function persistChange(row, key, value, oldValue = cellValue(row, key)) {
+        if (key === "programs") {
+            const programs = normalizeProgramList(value);
+            const pendingKey = `${rowKey(row)}:${key}`;
+            const existing = pendingChanges.get(pendingKey);
+            const originalPrograms = existing?.oldValue ?? normalizeProgramList(oldValue);
+            row.programs = programs;
+            row.jumlahProgram = programs.length;
+            if (sameProgramLists(programs, originalPrograms)) {
+                pendingChanges.delete(pendingKey);
+            } else {
+                pendingChanges.set(pendingKey, {
+                    row,
+                    key,
+                    oldValue: normalizeProgramList(originalPrograms),
+                    newValue: programs
+                });
+            }
+            return;
+        }
+
         row[key] = value;
         const pendingKey = `${rowKey(row)}:${key}`;
         const existing = pendingChanges.get(pendingKey);
@@ -1090,7 +1370,11 @@
     }
 
     async function sendChange(row, key, value) {
-        const changes = { [key]: key === "programs" ? value : value };
+        const changes = {
+            [key]: key === "programs"
+                ? normalizeProgramList(value).join(", ")
+                : value
+        };
         const response = await fetch("/api/peserta-program/records", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
@@ -1101,6 +1385,14 @@
     }
 
     async function saveChanges() {
+        if ($("participantListProgramsDialog")?.open) {
+            try {
+                await closeProgramsModal();
+            } catch (error) {
+                showError(error);
+                return;
+            }
+        }
         const save = $("participantSaveButton");
         const savedChangeCount = pendingChanges.size;
         if (!savedChangeCount) return;
@@ -1134,7 +1426,7 @@
     async function replay(action, useNewValue) {
         const changes = action.changes.map(change => ({ ...change, value: useNewValue ? change.newValue : change.oldValue }));
         for (const change of changes) await persistChange(change.row, change.key, change.value);
-        await load();
+        applyFilters();
     }
 
     async function undo() {

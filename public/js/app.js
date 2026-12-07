@@ -356,6 +356,20 @@ document.addEventListener("click", event => {
 
     const button = event.target.closest(".custom-select-button");
     if (!button || button.disabled) return;
+
+    const wrapper = button.closest(".custom-select");
+    if (!wrapper) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    document.querySelectorAll(".custom-select.show").forEach(open => {
+        if (open !== wrapper) closeCustomSelect(open);
+    });
+    if (wrapper.classList.contains("show")) {
+        closeCustomSelect(wrapper);
+    } else {
+        openCustomSelect(wrapper, button);
+    }
 }, true);
 
 function closeCustomSelect(wrapper) {
@@ -573,30 +587,10 @@ function initializeCustomSelects() {
             item.textContent = option.textContent;
             item.dataset.value = option.value;
             item.setAttribute("role", "option");
-            item.addEventListener("click", () => {
-                if (select.disabled) return;
-                select.value = option.value;
-                select.dispatchEvent(new Event("change", { bubbles: true }));
-                syncButton();
-                closeCustomSelect(wrapper);
-            });
             menu.appendChild(item);
             });
             syncButton();
         };
-
-        button.addEventListener("click", event => {
-            event.preventDefault();
-            event.stopPropagation();
-            document.querySelectorAll(".custom-select.show").forEach(open => {
-                if (open !== wrapper) closeCustomSelect(open);
-            });
-            if (wrapper.classList.contains("show")) {
-                closeCustomSelect(wrapper);
-                return;
-            }
-            openCustomSelect(wrapper, button);
-        });
 
         select.dataset.customSelectInitialized = "true";
         select.hidden = true;
@@ -1694,6 +1688,7 @@ function showBpaDashboardError(root, error) {
 }
 
 let bpaDashboardYearController = null;
+let uppDashboardContentController = null;
 let cancelBpaDashboardChartExit = null;
 
 function updateBpaDashboardUnitChart(root, incoming) {
@@ -1841,6 +1836,110 @@ function animateBpaDashboardPieChartOut(root) {
     });
 }
 
+async function updateUppDashboardContentYear(root, year) {
+    const dashboard = root.querySelector("#uppProgramDashboard");
+    const yearSelect = root.querySelector("#bpa-unit-dashboard-year");
+    const subtitle = root.querySelector(".bpa-upp-program-toolbar .small-muted");
+    if (!dashboard || !yearSelect || !subtitle) {
+        throw new Error("Kandungan program dashboard UPP tidak ditemui.");
+    }
+
+    uppDashboardContentController?.abort();
+    const controller = new AbortController();
+    uppDashboardContentController = controller;
+    dashboard.setAttribute("aria-busy", "true");
+    root.querySelector("[data-upp-dashboard-year-error]")?.remove();
+
+    try {
+        const url = window.appUrl(
+            `/api/bpa/upp/dashboard-content?tahun=${encodeURIComponent(year)}`
+        );
+        const response = await fetch(url, {
+            signal: controller.signal,
+            headers: { "X-Requested-With": "XMLHttpRequest" }
+        });
+        if (!response.ok) {
+            throw new Error(`Ringkasan program UPP gagal dimuatkan (HTTP ${response.status}).`);
+        }
+
+        const result = await response.json();
+        const selectedYear = Number(result.year);
+        if (
+            !result.success ||
+            typeof result.html !== "string" ||
+            !Number.isInteger(selectedYear) ||
+            selectedYear <= 0
+        ) {
+            throw new Error(result.error || "Respons ringkasan program UPP tidak sah.");
+        }
+
+        const incoming = document.createElement("div");
+        incoming.innerHTML = result.html;
+        const content = incoming.querySelector(
+            '.upp-dashboard-program-content[data-dashboard-unit="UPP"]'
+        );
+        if (!content) {
+            throw new Error("Kandungan tahun baharu dashboard UPP tidak ditemui.");
+        }
+        if (controller.signal.aborted || !root.isConnected || root.dataset.dashboardUnit !== "UPP") {
+            return;
+        }
+
+        const numberSelector = ".card-kpi .kpi-number, .card-kpi .kpi-sub-number";
+        const previousNumbers = [...dashboard.querySelectorAll(numberSelector)]
+            .map(element => element.textContent);
+        dashboard.replaceChildren(content);
+        animateBpaDashboardYearSections(dashboard);
+        subtitle.textContent = `Ringkasan program + progress SKU UPP (${selectedYear})`;
+        animateBpaDashboardKpiNumbers(
+            dashboard,
+            numberSelector,
+            undefined,
+            previousNumbers,
+            { smoothMissingValues: true }
+        );
+
+        const availableYears = Array.isArray(result.availableYears)
+            ? result.availableYears
+                .map(Number)
+                .filter(value => Number.isInteger(value) && value > 0)
+            : [];
+        if (!availableYears.includes(selectedYear)) availableYears.push(selectedYear);
+        availableYears.sort((a, b) => b - a);
+
+        const currentYears = [...yearSelect.options].map(option => Number(option.value));
+        if (JSON.stringify(currentYears) !== JSON.stringify(availableYears)) {
+            yearSelect.replaceChildren(...availableYears.map(availableYear => {
+                const option = document.createElement("option");
+                option.value = String(availableYear);
+                option.textContent = String(availableYear);
+                return option;
+            }));
+        }
+        yearSelect.value = String(selectedYear);
+        yearSelect.dataset.currentYear = String(selectedYear);
+        yearSelect.dataset.availableYears = JSON.stringify(availableYears);
+
+        const currentUrl = new URL(window.location.href);
+        currentUrl.searchParams.set("tahun", String(selectedYear));
+        window.history.replaceState(window.history.state, "", currentUrl.href);
+    } catch (error) {
+        if (error.name === "AbortError") return;
+        console.error("UPP dashboard year update error:", error);
+        const alert = document.createElement("div");
+        alert.className = "alert alert-danger py-2";
+        alert.setAttribute("role", "alert");
+        alert.dataset.uppDashboardYearError = "";
+        alert.textContent = error.message || "Ringkasan program UPP gagal dimuatkan.";
+        root.querySelector(".bpa-upp-program-toolbar")?.after(alert);
+    } finally {
+        if (uppDashboardContentController === controller) {
+            uppDashboardContentController = null;
+            dashboard.removeAttribute("aria-busy");
+        }
+    }
+}
+
 async function updateBpaDashboardYear(year) {
     const root = pageContent?.querySelector(".bpa-shell-page");
     if (!root) return;
@@ -1848,6 +1947,10 @@ async function updateBpaDashboardYear(year) {
     const unit = root.dataset.dashboardUnit
         || new URL(window.location.href).searchParams.get("unit")
         || "BPA";
+    if (unit === "UPP") {
+        await updateUppDashboardContentYear(root, year);
+        return;
+    }
     const target = unit === "BPA"
         ? window.appUrl(`/bpa/dashboard?unit=BPA&tahun=${encodeURIComponent(year)}`)
         : window.appUrl(`/bpa/dashboard?unit=${encodeURIComponent(unit)}&tahun=${encodeURIComponent(year)}`);
@@ -1882,6 +1985,20 @@ async function updateBpaDashboardYear(year) {
             throw new Error("Kandungan dashboard tahun baharu tidak ditemui.");
         }
         if (controller.signal.aborted) return;
+
+        let updatedBpaSkuDashboard = null;
+        if (unit === "BPA") {
+            const currentSkuDashboard = root.querySelector(".sku-dashboard");
+            const incomingSkuDashboard = incoming.querySelector(".sku-dashboard");
+            if (currentSkuDashboard && incomingSkuDashboard) {
+                updatedBpaSkuDashboard = incomingSkuDashboard.cloneNode(true);
+                currentSkuDashboard.replaceWith(updatedBpaSkuDashboard);
+                animateBpaProgramListElement(
+                    updatedBpaSkuDashboard,
+                    "bpa-dashboard-content-enter"
+                );
+            }
+        }
 
         if (unit === "BPA") {
             const incomingNumbers = [...incoming.querySelectorAll(numberSelector)];
@@ -1923,6 +2040,9 @@ async function updateBpaDashboardYear(year) {
         preservedChartCanvases.forEach((canvas, id) => {
             replacement.querySelector(`#${id}`)?.replaceWith(canvas);
         });
+        if (updatedBpaSkuDashboard) {
+            replacement.querySelector(".sku-dashboard")?.replaceWith(updatedBpaSkuDashboard);
+        }
         root.replaceChildren(replacement);
         root.dataset.dashboardUnit = unit;
         root.dataset.dashboardInitialUnit = unit;
@@ -1948,7 +2068,13 @@ async function updateBpaDashboardYear(year) {
         });
         initializeCustomSelects();
         if (unit !== "BPA") {
-            animateBpaDashboardKpiNumbers(root, numberSelector, undefined, previousNumbers);
+            animateBpaDashboardKpiNumbers(
+                root,
+                numberSelector,
+                undefined,
+                previousNumbers,
+                { smoothMissingValues: true }
+            );
             if (unit !== "UPP") animateBpaDashboardYearSections(root);
         }
     } catch (error) {
@@ -2008,7 +2134,8 @@ function animateBpaDashboardKpiNumbers(
     selector = ".card-kpi .kpi-number, .kpi-row .kpi-number, .kpi-sub-number, " +
         ".summary-number, .pie-center-number",
     durationOverride,
-    startValues
+    startValues,
+    { smoothMissingValues = false } = {}
 ) {
     const duration = Number.isFinite(durationOverride)
         ? durationOverride
@@ -2029,11 +2156,17 @@ function animateBpaDashboardKpiNumbers(
             ? Number(startParts[2].replace(/,/g, ""))
             : NaN;
 
-        if (targetParts && startParts && Number.isFinite(targetValue) && Number.isFinite(startValue)) {
-            if (startValue === targetValue) return;
+        const hasStartValue = startParts && Number.isFinite(startValue);
+        if (
+            targetParts &&
+            Number.isFinite(targetValue) &&
+            (hasStartValue || smoothMissingValues)
+        ) {
+            const animationStartValue = hasStartValue ? startValue : 0;
+            if (animationStartValue === targetValue) return;
 
             const decimalPlaces = (targetParts[2].split(".")[1] || "").length;
-            const useGrouping = targetParts[2].includes(",") || startParts[2].includes(",");
+            const useGrouping = targetParts[2].includes(",") || startParts?.[2].includes(",") === true;
             const formatValue = value => {
                 const [integer, fraction] = value.toFixed(decimalPlaces).split(".");
                 const formattedInteger = useGrouping
@@ -2044,13 +2177,14 @@ function animateBpaDashboardKpiNumbers(
             };
             const ariaLabel = element.getAttribute("aria-label");
             element.setAttribute("aria-label", target);
-            element.textContent = formatValue(startValue);
+            element.textContent = formatValue(animationStartValue);
             animations.push(new Promise(resolve => {
                 const startedAt = performance.now();
                 const updateValue = now => {
                     const progress = Math.min((now - startedAt) / duration, 1);
                     const easedProgress = progress * progress * (3 - 2 * progress);
-                    const value = startValue + (targetValue - startValue) * easedProgress;
+                    const value = animationStartValue +
+                        (targetValue - animationStartValue) * easedProgress;
                     element.textContent = progress < 1 ? formatValue(value) : target;
 
                     if (progress < 1) {
@@ -2069,6 +2203,8 @@ function animateBpaDashboardKpiNumbers(
             }));
             return;
         }
+
+        if (smoothMissingValues) return;
 
         const digitCount = (target.match(/\d/g) || []).length;
         if (!digitCount) return;
@@ -2378,6 +2514,7 @@ function animatePageEntry(root) {
 async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {}) {
     const card = bpaDashboardCards.find(item => item.id === unit);
     if (!card || !toolbar.isConnected || !root.isConnected) return;
+    uppDashboardContentController?.abort();
     const previousUnit = root.dataset.dashboardUnit || "BPA";
     const requestedYear = resetYear
         ? String(new Date().getFullYear())
