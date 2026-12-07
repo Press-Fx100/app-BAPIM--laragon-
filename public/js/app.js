@@ -2554,6 +2554,86 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             document.body.classList.remove("app-page-loading");
             animateUppDashboardSections(root);
             await dashboardInitialization;
+            const uppProgramDashboard = root.querySelector("#uppProgramDashboard");
+            if (!uppProgramDashboard) {
+                throw new Error("Kandungan program dashboard UPP tidak ditemui.");
+            }
+            const uppContentUrl = window.appUrl(
+                `/api/bpa/upp/dashboard-content?tahun=${encodeURIComponent(requestedYear)}`
+            );
+            const uppContentResponse = await fetch(uppContentUrl);
+            if (!uppContentResponse.ok) {
+                throw new Error(`Kandungan program dashboard UPP gagal dimuatkan (HTTP ${uppContentResponse.status}).`);
+            }
+            const uppContent = await uppContentResponse.json();
+            if (!uppContent.success || typeof uppContent.html !== "string") {
+                throw new Error(uppContent.error || "Kandungan program dashboard UPP tidak sah.");
+            }
+
+            const programToolbar = document.createElement("div");
+            programToolbar.className = "bpa-upp-program-toolbar bpa-unit-dashboard-toolbar";
+            const programTitle = document.createElement("div");
+            const programHeading = document.createElement("h4");
+            programHeading.textContent = "Ringkasan Program & SKU";
+            const programSubtitle = document.createElement("div");
+            programSubtitle.className = "small-muted";
+            programSubtitle.textContent = `Ringkasan program + progress SKU UPP (${uppContent.year})`;
+            programTitle.append(programHeading, programSubtitle);
+
+            const programTools = document.createElement("div");
+            programTools.className = "bpa-unit-dashboard-tools";
+            const yearForm = document.createElement("form");
+            yearForm.className = "bpa-unit-dashboard-year-form bpa-upp-year-action";
+            const yearLabel = document.createElement("label");
+            yearLabel.className = "visually-hidden";
+            yearLabel.htmlFor = "bpa-unit-dashboard-year";
+            yearLabel.textContent = "Tahun ringkasan program dan SKU UPP";
+            const programYearIcon = document.createElement("span");
+            programYearIcon.className = "bpa-admin-action-icon";
+            programYearIcon.setAttribute("aria-hidden", "true");
+            programYearIcon.innerHTML = '<i class="bi bi-calendar3" aria-hidden="true"></i>';
+            const programYearSelect = document.createElement("select");
+            programYearSelect.id = "bpa-unit-dashboard-year";
+            programYearSelect.name = "tahun";
+            programYearSelect.className = "form-select bpa-admin-year-select";
+            programYearSelect.setAttribute("aria-label", yearLabel.textContent);
+            const availableYears = Array.isArray(uppContent.availableYears)
+                ? uppContent.availableYears.map(Number).filter(Number.isFinite)
+                : [];
+            if (!availableYears.includes(Number(uppContent.year))) {
+                availableYears.push(Number(uppContent.year));
+            }
+            availableYears.sort((a, b) => b - a).forEach(year => {
+                const option = document.createElement("option");
+                option.value = String(year);
+                option.textContent = String(year);
+                option.selected = year === Number(uppContent.year);
+                programYearSelect.appendChild(option);
+            });
+            programYearSelect.dataset.currentYear = String(uppContent.year);
+            programYearSelect.dataset.availableYears = JSON.stringify(availableYears);
+            yearForm.append(yearLabel, programYearIcon, programYearSelect);
+
+            const programNavigation = document.createElement("nav");
+            programNavigation.className = "bpa-unit-dashboard-actions";
+            programNavigation.setAttribute("aria-label", "Pautan ringkasan program UPP");
+            const programLink = document.createElement("a");
+            programLink.className = "bpa-admin-action bpa-admin-action--program";
+            programLink.href = window.appUrl("/bpa/laporan/program_list?unit=UPP");
+            programLink.dataset.appNavigation = "";
+            const programIcon = document.createElement("span");
+            programIcon.className = "bpa-admin-action-icon";
+            programIcon.innerHTML = '<i class="bi bi-file-earmark-text" aria-hidden="true"></i>';
+            const programLabel = document.createElement("span");
+            programLabel.textContent = "Program";
+            programLink.append(programIcon, programLabel);
+            programNavigation.appendChild(programLink);
+            programTools.append(yearForm, programNavigation);
+            programToolbar.append(programTitle, programTools);
+
+            root.querySelector("#chartsSection")?.after(programToolbar);
+            initializeCustomSelects();
+            uppProgramDashboard.innerHTML = uppContent.html;
             root.classList.remove("bpa-upp-dashboard-preloading");
             await new Promise(resolve => {
                 window.requestAnimationFrame(() => {

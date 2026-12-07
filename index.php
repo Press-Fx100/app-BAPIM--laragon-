@@ -1249,6 +1249,41 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
     $username = (string)($_SESSION['username'] ?? 'Unknown');
     $user = currentUser($pdo);
 
+    if ($path === '/api/bpa/upp/dashboard-content' && $method === 'GET') {
+        requirePageCapability($pdo, 'bpaDashboardUPP');
+
+        $uppDashboardPdo = (static function (): PDO {
+            require __DIR__ . '/bpa/db_connect.php';
+            return $pdo;
+        })();
+        $unitStatement = $uppDashboardPdo->prepare(
+            "SELECT unit_id FROM unit WHERE UPPER(nama_unit) = 'UPP' LIMIT 1"
+        );
+        $unitStatement->execute();
+        $uppDashboardUnitId = (int)$unitStatement->fetchColumn();
+        if ($uppDashboardUnitId < 1) {
+            jsonResponse(['success' => false, 'error' => 'Unit UPP tidak ditemui.'], 404);
+        }
+
+        $requestedYear = filter_var($_GET['tahun'] ?? null, FILTER_VALIDATE_INT);
+        $uppDashboardYear = $requestedYear !== false && $requestedYear !== null
+            ? (int)$requestedYear
+            : null;
+        define('BPA_UPP_DASHBOARD_FRAGMENT_REQUEST', true);
+        ob_start();
+        require __DIR__ . '/bpa/upp/dashboard_fragment.php';
+        $html = ob_get_clean();
+        if ($html === false) {
+            throw new RuntimeException('Could not render the UPP dashboard content.');
+        }
+        jsonResponse([
+            'success' => true,
+            'html' => $html,
+            'year' => $uppDashboardYear,
+            'availableYears' => $availableYears,
+        ]);
+    }
+
     if ($path === '/api/export/excel' && $method === 'POST') {
         streamExcelExport($pdo, $payload);
     }

@@ -595,6 +595,11 @@ function arrangeDashboard() {
     }
 
     const dashboardTitle = dashboardContent.querySelector(".bpa-upp-dashboard-title");
+    const chartsSection = dashboardContent.querySelector("#chartsSection");
+    if (dashboardTitle && chartsSection) {
+        chartsSection.before(statsSection);
+        return;
+    }
     if (dashboardTitle) {
         dashboardTitle.after(statsSection);
     } else {

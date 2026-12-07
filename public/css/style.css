@@ -382,6 +382,118 @@
     font-size: 12px;
 }
 
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin: 0 0 16px;
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar h4 {
+    margin: 0;
+    color: #172033;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -.025em;
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .small-muted {
+    margin-top: 4px;
+    color: #7b8494;
+    font-size: 12px;
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-unit-dashboard-tools {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 10px;
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-unit-dashboard-year-form {
+    width: 115px;
+    height: 44px;
+    flex: 0 0 115px;
+    margin: 0;
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-upp-year-action .bpa-admin-action-icon {
+    top: 6px;
+    left: 7px;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    font-size: 14px;
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-upp-year-action .custom-select {
+    width: 100%;
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-upp-year-action .custom-select-button {
+    min-height: 44px;
+    padding: 8px 28px 8px 42px;
+    border-color: #e2e8f2;
+    border-radius: 11px;
+    color: #344563;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: 0 2px 6px rgba(30, 55, 90, .04);
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-unit-dashboard-actions {
+    display: flex;
+    flex: 0 0 auto;
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-admin-action--program {
+    display: grid;
+    box-sizing: border-box;
+    width: 115px;
+    min-height: 44px;
+    flex: 0 0 115px;
+    grid-template-columns: 32px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 6px;
+    padding: 5px 6px;
+    border: 1px solid #e2e8f2;
+    border-radius: 11px;
+    background: #fff;
+    color: #344563;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 2px 6px rgba(30, 55, 90, .04);
+    transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-admin-action--program:hover {
+    transform: translateY(-1px);
+    border-color: #cbd7ea;
+    color: #172554;
+    box-shadow: 0 6px 14px rgba(30, 55, 90, .1);
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-admin-action--program .bpa-admin-action-icon {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    grid-column: 1;
+    grid-row: 1;
+    place-items: center;
+    border-radius: 9px;
+    background: #edf3ff;
+    color: #315da8;
+    font-size: 14px;
+}
+
+.bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-admin-action--program > span:last-child {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: center;
+}
+
 .recipient-participant-title {
     display: flex;
     align-items: center;
@@ -801,6 +913,16 @@
         flex-direction: column;
     }
 
+    .bpa-shell-page.dashboard-page .bpa-upp-program-toolbar {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .bpa-shell-page.dashboard-page .bpa-upp-program-toolbar .bpa-unit-dashboard-tools {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+
     .bpa-upp-dashboard-actions,
     .bpa-shell-page .bpa-upp-pic-action {
         width: 115px;
@@ -966,6 +1088,286 @@
     transform: none;
     border-color: #e2e8f0;
     box-shadow: 0 8px 24px rgba(15, 23, 42, .045);
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3.mb-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+    gap: 16px;
+    margin: 0 0 16px !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3.mb-3 > [class*="col-"] {
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    margin-top: 0 !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .card-kpi {
+    --bpa-unit-kpi-accent: #3478d4;
+    --bpa-unit-kpi-tint: rgba(52, 120, 212, .07);
+    position: relative;
+    min-height: 126px;
+    overflow: hidden;
+    padding: 0 !important;
+    border-color: #e2e8f0 !important;
+    border-radius: 14px !important;
+    background: #fff;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .045) !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3.mb-3:first-child > [class*="col-"]:nth-child(2) .card-kpi {
+    --bpa-unit-kpi-accent: #8251c8;
+    --bpa-unit-kpi-tint: rgba(130, 81, 200, .07);
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3.mb-3:first-child > [class*="col-"]:nth-child(3) .card-kpi {
+    --bpa-unit-kpi-accent: #d78a1f;
+    --bpa-unit-kpi-tint: rgba(215, 138, 31, .08);
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3.mb-3:first-child > [class*="col-"]:nth-child(4) .card-kpi {
+    --bpa-unit-kpi-accent: #21946a;
+    --bpa-unit-kpi-tint: rgba(33, 148, 106, .07);
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3.mb-3:nth-child(2) > [class*="col-"]:first-child .card-kpi {
+    --bpa-unit-kpi-accent: #d64553;
+    --bpa-unit-kpi-tint: rgba(214, 69, 83, .07);
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3.mb-3:nth-child(2) > [class*="col-"]:last-child .card-kpi {
+    --bpa-unit-kpi-accent: #26976a;
+    --bpa-unit-kpi-tint: rgba(38, 151, 106, .07);
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .card-kpi::before {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    height: 4px;
+    background: var(--bpa-unit-kpi-accent);
+    content: "";
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .card-kpi::after {
+    position: absolute;
+    right: -24px;
+    bottom: -34px;
+    width: 105px;
+    height: 105px;
+    border-radius: 50%;
+    background: var(--bpa-unit-kpi-tint);
+    content: "";
+    pointer-events: none;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .card-kpi .card-body {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    min-height: 126px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 4px;
+    padding: 20px !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .card-kpi .small-muted:first-child {
+    color: #748096 !important;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .045em;
+    line-height: 1.4;
+    text-transform: uppercase;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .card-kpi .kpi-number {
+    color: #1b2639 !important;
+    font-size: clamp(18px, 1.55vw, 23px) !important;
+    font-weight: 750;
+    letter-spacing: -.025em;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    font-variant-numeric: tabular-nums;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .card-kpi .small-muted:not(:first-child) {
+    color: #748096;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .card.shadow-sm.border-0.mb-3,
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3:not(.mb-3) > [class*="col-"] > .card {
+    position: relative;
+    overflow: hidden;
+    border-color: #e2e8f0 !important;
+    border-radius: 12px !important;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .045) !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .card.shadow-sm.border-0.mb-3::before,
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3:not(.mb-3) > [class*="col-"] > .card::before {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    height: 3px;
+    background: #3478d4;
+    content: "";
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .card.shadow-sm.border-0.mb-3 > .card-body,
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3:not(.mb-3) > [class*="col-"] > .card > .card-body {
+    padding: 0 !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .bpa-unit-card-header {
+    position: relative;
+    z-index: 1;
+    flex: 0 0 auto;
+    margin: 0 !important;
+    padding: 22px 25px;
+    border-bottom: 1px solid #e7ebf2;
+    background: linear-gradient(180deg, #fff, #fbfcff);
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .bpa-unit-card-header h5 {
+    margin: 0;
+    color: #111844;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .bpa-unit-card-header span {
+    display: block;
+    margin-top: 4px;
+    color: #7288ae;
+    font-size: 11px;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard table.table thead th {
+    background: #f0f4fb !important;
+    border-color: #e3e9f2 !important;
+    color: #526078 !important;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .045em;
+    padding: 11px 10px;
+    text-transform: uppercase;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard table.table tbody td {
+    border-color: #edf0f5 !important;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 11px 10px;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard table.table tbody tr:nth-child(odd) td {
+    background: #fff !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard table.table tbody tr:nth-child(even) td {
+    background: #f8faff !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard table.table tbody tr:hover td {
+    background: #edf3ff !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .status-badge {
+    display: inline-flex;
+    min-height: 24px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 5px !important;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .3px;
+    line-height: 1.2;
+    text-transform: uppercase;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .status-badge.bg-secondary {
+    background: #e2e8f0 !important;
+    color: #475569 !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .status-badge.bg-primary {
+    background: #dbeafe !important;
+    color: #1d4ed8 !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .status-badge.bg-success {
+    background: #dcfce7 !important;
+    color: #166534 !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .status-badge.bg-danger {
+    background: #fee2e2 !important;
+    color: #b91c1c !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard table.table tbody td.bpa-sku-achievement-over {
+    color: #16803c !important;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .card.shadow-sm.border-0.mb-3 .table-responsive,
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3:not(.mb-3) > [class*="col-"] > .card .table-responsive {
+    padding: 0;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .card.shadow-sm.border-0.mb-3 table.table,
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3:not(.mb-3) > [class*="col-"] > .card table.table {
+    overflow: hidden;
+    margin-bottom: 0;
+    border: 0;
+    border-radius: 0;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .card.shadow-sm.border-0.mb-3 table.table > :not(caption) > * > *,
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3:not(.mb-3) > [class*="col-"] > .card table.table > :not(caption) > * > * {
+    border-right: 0 !important;
+    border-left: 0 !important;
+    border-bottom-color: #edf0f5 !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .card.shadow-sm.border-0.mb-3 table.table tbody tr:last-child td,
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3:not(.mb-3) > [class*="col-"] > .card table.table tbody tr:last-child td {
+    border-bottom: 0 !important;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .card.shadow-sm.border-0.mb-3 table.table tbody td:nth-child(2),
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3:not(.mb-3) > [class*="col-"] > .card table.table tbody td:first-child {
+    color: #344054;
+    font-weight: 600;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3:not(.mb-3) > [class*="col-"] > .card table.table tbody td:last-child {
+    color: #3478d4;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .card.shadow-sm.border-0.mb-3 > .card-body > .text-muted,
+.bpa-shell-page.dashboard-page #uppProgramDashboard .upp-dashboard-program-content > .row.g-3:not(.mb-3) > [class*="col-"] > .card > .card-body > .text-muted {
+    margin: 16px 20px 20px;
+    padding: 14px 16px;
+    border: 1px dashed #dfe6f0;
+    border-radius: 9px;
+    background: #f8faff;
+    color: #748096 !important;
+    font-size: 13px;
+    line-height: 1.5;
 }
 
 .bpa-shell-page.dashboard-page #chartsSection .chart-card {

@@ -150,7 +150,7 @@ $upcomingPrograms = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $stmt = $pdo->prepare("
     SELECT
       sku_aktiviti_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
-      peruntukan_paparan_rm, sasaran_rm
+      peruntukan_paparan_rm, sasaran_rm, cara_kira_pencapaian, manual_semasa_nilai
     FROM sku_aktiviti
     WHERE tahun = :tahun AND scope_type='UNIT' AND unit_id = :unit_id
     ORDER BY bil ASC
@@ -163,14 +163,21 @@ foreach ($skus as $sku) {
 
     $skuId = (int)$sku['sku_aktiviti_id'];
     $jenis = $sku['jenis_sasaran'];
+    $caraKira = $sku['cara_kira_pencapaian'] ?? 'COUNT_PROGRAM';
     $sasaranNilai = (float)$sku['sasaran_nilai'];
     $sasaranUnit  = strtolower(trim((string)($sku['sasaran_unit'] ?? '')));
 
     $semasa = 0;
     $actualPct = 0.0;
 
+    if ($caraKira === 'MANUAL') {
+        $semasa = (float)($sku['manual_semasa_nilai'] ?? 0);
+        $sasaran = $jenis === 'PERATUS_BAJET'
+            ? (float)($sku['sasaran_rm'] ?? 0)
+            : $sasaranNilai;
+        $actualPct = $sasaran > 0 ? ($semasa / $sasaran * 100.0) : 0.0;
     // PERATUS_BAJET: kira guna semua program UPU (bukan ikut sku_id)
-    if ($jenis === 'PERATUS_BAJET') {
+    } elseif ($jenis === 'PERATUS_BAJET') {
         $stmtB = $pdo->prepare("
             SELECT COALESCE(SUM(perbelanjaan_rm),0) AS total_belanja
             FROM program
