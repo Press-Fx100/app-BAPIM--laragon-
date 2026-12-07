@@ -3364,13 +3364,6 @@ async function submitBpaAddForm(form) {
             const refreshUrl = new URL(returnUrl);
             const isBudgetForm = ["/bpa/admin/bajet_add", "/bpa/admin/bajet_edit"].includes(submittedPath);
             const isSkuForm = ["/bpa/admin/sku_add", "/bpa/admin/sku_edit"].includes(submittedPath);
-            if (isBudgetForm || isSkuForm) {
-                const year = form.elements.namedItem("tahun")?.value;
-                if (year) refreshUrl.searchParams.set("tahun", year);
-                refreshUrl.searchParams.delete("unit_id");
-                refreshUrl.searchParams.delete("q");
-                if (isSkuForm) refreshUrl.searchParams.delete("scope_type");
-            }
             await closeBpaAddModal();
             if (isBudgetForm || isSkuForm) {
                 const listRefreshed = isSkuForm
@@ -4239,9 +4232,6 @@ async function deleteBudget(form) {
         deleted = true;
 
         const refreshUrl = new URL(window.location.href);
-        if (result.fallbackYear !== null && result.fallbackYear !== undefined) {
-            refreshUrl.searchParams.set("tahun", String(result.fallbackYear));
-        }
         const refreshed = await updateBudgetFilterResults(refreshUrl, {
             updateAddress: refreshUrl.href !== window.location.href
         });

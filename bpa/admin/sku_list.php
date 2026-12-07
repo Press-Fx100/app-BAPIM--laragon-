@@ -290,6 +290,11 @@ foreach ($rows as $row) {
 $showSkuActions = $canManageSku || $hasSkuNotes;
 
 $years = $pdo->query("SELECT DISTINCT tahun FROM sku_aktiviti ORDER BY tahun DESC")->fetchAll(PDO::FETCH_COLUMN);
+$years = array_map('intval', $years);
+if (!in_array((int)$tahun, $years, true)) {
+    $years[] = (int)$tahun;
+    rsort($years);
+}
 
 function formatSasaranNombor($nilai) {
     if ($nilai === null) return '';

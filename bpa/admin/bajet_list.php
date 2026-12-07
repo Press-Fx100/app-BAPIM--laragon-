@@ -65,37 +65,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
         }
 
         if ($isAjaxRequest) {
-            $fallbackYear = null;
-            if ($deleted && $deletedYear !== false) {
-                $remaining = $pdo->prepare("SELECT COUNT(*) FROM bajet WHERE tahun = ?");
-                $remaining->execute([(int)$deletedYear]);
-
-                if ((int)$remaining->fetchColumn() === 0) {
-                    $availableYears = $pdo->query("SELECT DISTINCT tahun FROM bajet ORDER BY tahun DESC")
-                        ->fetchAll(PDO::FETCH_COLUMN);
-                    $currentYear = (int)date('Y');
-                    $availableYears = array_map('intval', $availableYears);
-
-                    if (in_array($currentYear, $availableYears, true)) {
-                        $fallbackYear = $currentYear;
-                    } else {
-                        $previousYears = array_values(array_filter(
-                            $availableYears,
-                            static fn (int $year): bool => $year < $currentYear
-                        ));
-                        $fallbackYear = $previousYears[0] ?? ($availableYears[0] ?? $currentYear);
-                    }
-                }
-            }
-
             if (!$deleted) {
                 http_response_code(404);
             }
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode([
                 'success' => $deleted,
-                'message' => $msg,
-                'fallbackYear' => $fallbackYear
+                'message' => $msg
             ]);
             exit;
         }
@@ -182,6 +158,11 @@ $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 // Tahun dropdown
 $years = $pdo->query("SELECT DISTINCT tahun FROM bajet ORDER BY tahun DESC")
              ->fetchAll(PDO::FETCH_COLUMN);
+$years = array_map('intval', $years);
+if (!in_array($tahunInt, $years, true)) {
+    $years[] = $tahunInt;
+    rsort($years);
+}
 
 // Summary keseluruhan
 $totalPeruntukanAll = 0.0;

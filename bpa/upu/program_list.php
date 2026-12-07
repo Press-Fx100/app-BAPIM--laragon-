@@ -110,6 +110,11 @@ $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $yearsStmt = $pdo->prepare("SELECT DISTINCT tahun FROM program WHERE unit_id=? ORDER BY tahun DESC");
 $yearsStmt->execute([$UPU_UNIT_ID]);
 $years = $yearsStmt->fetchAll(PDO::FETCH_COLUMN);
+$years = array_map('intval', $years);
+if (!in_array((int)$tahun, $years, true)) {
+    $years[] = (int)$tahun;
+    rsort($years);
+}
 
 // Helper tarikh/tempoh
 function formatTarikhTempoh($mula, $tamat, $tempoh) {
