@@ -49,7 +49,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                 if (!await window.confirmBpaAction({
                     titleText: "Kemas kini tersedia",
                     messageText: "Muat turun dan pasang kemas kini? Data dan konfigurasi tempatan akan dikekalkan, dan migrasi pangkalan data akan dijalankan jika disertakan.",
-                    confirmText: "Pasang kemas kini"
+                    confirmText: "Pasang kemas kini",
+                    variant: "app-update"
                 })) {
                     return;
                 }

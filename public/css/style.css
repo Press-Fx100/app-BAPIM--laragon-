@@ -3005,6 +3005,24 @@ body {
     color: #b91c1c;
 }
 
+.app-update-confirmation .delete-confirmation-icon {
+    border-color: #dbeafe;
+    background: #eff6ff;
+    color: #2563eb;
+}
+
+.app-update-confirmation .confirm-delete {
+    border-color: #bfdbfe;
+    background: #eff6ff;
+    color: #2563eb;
+}
+
+.app-update-confirmation .confirm-delete:hover {
+    border-color: #93c5fd;
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
 .delete-confirmation-actions button:focus {
     outline: none;
 }

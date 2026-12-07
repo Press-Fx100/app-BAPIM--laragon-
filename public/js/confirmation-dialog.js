@@ -7,7 +7,8 @@
         titleText,
         messageText,
         confirmText = "Teruskan",
-        cancelText = "Batal"
+        cancelText = "Batal",
+        variant = ""
     }) {
         return new Promise(resolve => {
             const activeElement = document.activeElement;
@@ -18,6 +19,9 @@
 
             const dialog = document.createElement("div");
             dialog.className = "delete-confirmation sku-delete-confirmation";
+            if (variant === "app-update") {
+                dialog.classList.add("app-update-confirmation");
+            }
             dialog.setAttribute("role", "alertdialog");
             dialog.setAttribute("aria-modal", "true");
             dialog.setAttribute("aria-labelledby", `${id}-title`);
