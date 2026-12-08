@@ -254,7 +254,7 @@ foreach ($rows as $r) {
             <option value="" data-icon="bi-diagram-3">Semua Unit</option>
             <?php
               $unitIcons = [
-                'UAK' => 'bi-moon-stars',
+                'UAK' => 'bi-book',
                 'UPU' => 'bi-briefcase',
                 'ULK' => 'bi-mortarboard',
                 'UPA' => 'bi-tree',

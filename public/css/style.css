@@ -1404,15 +1404,6 @@
     }
 }
 
-.bpa-shell-page.dashboard-page .bpa-upp-dashboard-enter {
-    animation: bpa-upp-fade-in-up .75s cubic-bezier(.2, .75, .25, 1) both;
-    animation-delay: var(--bpa-upp-enter-delay, 0ms);
-}
-
-.bpa-shell-page.dashboard-page .bpa-upp-chart-area-enter {
-    animation: bpa-upp-fade-in-up .55s cubic-bezier(.2, .75, .25, 1) both;
-}
-
 .bpa-shell-page.dashboard-page .bpa-upp-mode-title-enter {
     animation: bpa-upp-fade-in-up .45s cubic-bezier(.2, .75, .25, 1) both;
 }
@@ -1425,7 +1416,7 @@
 @keyframes bpa-upp-fade-in-up {
     from {
         opacity: 0;
-        transform: translateY(12px);
+        transform: translateY(16px) scale(.985);
     }
 
     to {
@@ -10221,8 +10212,6 @@ body.app-sidebar-page-navigation #page-content :is(
     .bpa-dashboard-content-enter,
     .bpa-dashboard-sku-enter,
     .bpa-dashboard-toolbar-control-enter,
-    .bpa-upp-dashboard-enter,
-    .bpa-upp-chart-area-enter,
     .bpa-upp-mode-title-enter,
     .bpa-upp-mode-control-enter,
     .budget-table-enter,

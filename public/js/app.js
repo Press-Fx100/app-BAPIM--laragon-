@@ -240,6 +240,11 @@ document.addEventListener("click", event => {
                 menu.classList.remove("show");
             }
         });
+        if (targetIsOpen && targetMenu?.closest(".upload-page-header")) {
+            targetMenu.closest(".upload-page-header")
+                .querySelectorAll(".custom-select.show")
+                .forEach(closeCustomSelect);
+        }
         document.querySelectorAll(".search-toolbar-group button[aria-controls]")
             .forEach(button => {
                 const menu = document.getElementById(button.getAttribute("aria-controls"));
@@ -342,11 +347,6 @@ document.addEventListener("click", event => {
         select.value = option.dataset.value || "";
         select.dispatchEvent(new Event("change", { bubbles: true }));
 
-        const button = wrapper.querySelector(".custom-select-button");
-        if (button && button.dataset.iconOnly !== "true") {
-            button.textContent = option.textContent;
-            button.setAttribute("aria-label", `${select.getAttribute("aria-label") || "Pilih"}: ${option.textContent.trim()}`);
-        }
         wrapper.querySelectorAll(".custom-select-option").forEach(item => {
             item.classList.toggle("active", item === option);
         });
@@ -368,6 +368,16 @@ document.addEventListener("click", event => {
     if (wrapper.classList.contains("show")) {
         closeCustomSelect(wrapper);
     } else {
+        const uploadSearchCard = wrapper.closest(".upload-page-header");
+        if (uploadSearchCard) {
+            uploadSearchCard.querySelectorAll(".filter-menu.show").forEach(menu => {
+                menu.classList.remove("show");
+                const trigger = uploadSearchCard.querySelector(
+                    `button[aria-controls="${menu.id}"]`
+                );
+                trigger?.setAttribute("aria-expanded", "false");
+            });
+        }
         openCustomSelect(wrapper, button);
     }
 }, true);
@@ -927,7 +937,7 @@ const bpaDashboardCards = [
     },
     { id: "UPU", label: "UPU", detail: "Usahawan", icon: "bi-briefcase", color: "blue" },
     { id: "ULK", label: "ULK", detail: "Latihan Kerjaya", icon: "bi-mortarboard", color: "purple" },
-    { id: "UAK", label: "UAK", detail: "Agama Islam", icon: "bi-moon-stars", color: "green" },
+    { id: "UAK", label: "UAK", detail: "Agama Islam", icon: "bi-book", color: "green" },
     { id: "UPA", label: "UPA", detail: "Agrotani", icon: "bi-tree", color: "yellow" }
 ];
 const bpaProgramListCards = [
@@ -935,7 +945,7 @@ const bpaProgramListCards = [
     { id: "UPP", label: "UPP", detail: "Unit Pentadbiran dan Pemantauan", icon: "bi-clipboard2-check", color: "teal" },
     { id: "UPU", label: "UPU", detail: "Usahawan", icon: "bi-briefcase", color: "blue" },
     { id: "ULK", label: "ULK", detail: "Latihan Kerjaya", icon: "bi-mortarboard", color: "purple" },
-    { id: "UAK", label: "UAK", detail: "Agama Islam", icon: "bi-moon-stars", color: "green" },
+    { id: "UAK", label: "UAK", detail: "Agama Islam", icon: "bi-book", color: "green" },
     { id: "UPA", label: "UPA", detail: "Agrotani", icon: "bi-tree", color: "yellow" }
 ];
 let bpaDashboardCache = new Map();
@@ -2268,7 +2278,15 @@ function animateBpaDashboardSections(root, { skipKpiSections = false } = {}) {
 }
 
 function animateBpaDashboardYearSections(root) {
-    const sections = [...root.querySelectorAll(".bpa-unit-card-header")]
+    const sections = getBpaDashboardYearSections(root);
+
+    sections.forEach((section, index) => {
+        animateBpaProgramListElement(section, "bpa-dashboard-content-enter", index * 90);
+    });
+}
+
+function getBpaDashboardYearSections(root) {
+    return [...root.querySelectorAll(".bpa-unit-card-header")]
         .filter(header => {
             const title = header.querySelector("h5")?.textContent.trim() || "";
             return title.startsWith("Progress SKU")
@@ -2277,15 +2295,37 @@ function animateBpaDashboardYearSections(root) {
         })
         .map(header => header.closest(".card"))
         .filter(Boolean);
+}
 
-    sections.forEach((section, index) => {
-        animateBpaProgramListElement(section, "bpa-dashboard-content-enter", index * 90);
+function animateUppDashboardElements(elements) {
+    const targets = elements.filter(element => element.getClientRects().length > 0);
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    targets.forEach((element, index) => {
+        const animation = element.animate(
+            [
+                { opacity: 0, translate: "0 12px" },
+                { opacity: 1, translate: "0 0" }
+            ],
+            {
+                duration: reducedMotion ? 250 : 750,
+                delay: index * 55,
+                easing: "cubic-bezier(.2, .75, .25, 1)",
+                fill: "both"
+            }
+        );
+        animation.addEventListener("finish", () => animation.cancel(), { once: true });
     });
 }
 
 function animateUppDashboardSections(root) {
+    const title = root.querySelector(".bpa-upp-dashboard-title");
+    const titleCopy = title?.querySelector(".bpa-upp-dashboard-title-copy");
+    const titleActions = [...(title?.querySelectorAll(":scope > .bpa-upp-dashboard-actions > .bpa-admin-action") || [])];
     const sections = [...root.children].filter(
-        section => section.id !== "chartsSection" && section.id !== "statsSection"
+        section => section !== title &&
+            section.id !== "chartsSection" &&
+            section.id !== "statsSection"
     );
     const statCards = [...root.querySelectorAll(
         "#statsSection .stat-card:not(.dashboard-legend-card)"
@@ -2293,31 +2333,17 @@ function animateUppDashboardSections(root) {
     const legendCard = root.querySelector("#statsSection .dashboard-legend-card");
     const chartCards = [...root.querySelectorAll("#chartsSection .chart-card")]
         .filter(card => card.getClientRects().length > 0);
-    const firstSections = sections.slice(0, 1);
+    const visible = elements =>
+        [...elements].filter(element => element.getClientRects().length > 0);
     const targets = [
-        ...firstSections,
+        ...(titleCopy && titleCopy.getClientRects().length > 0 ? [titleCopy] : []),
+        ...visible(titleActions),
         ...statCards,
         ...(legendCard && legendCard.getClientRects().length > 0 ? [legendCard] : []),
         ...chartCards,
-        ...sections.slice(firstSections.length)
+        ...visible(sections)
     ];
-
-    targets.forEach((element, index) => {
-        element.classList.remove("bpa-upp-dashboard-enter");
-        const delay = index * 55;
-        element.style.setProperty("--bpa-upp-enter-delay", `${delay}ms`);
-        void element.offsetWidth;
-        element.classList.add("bpa-upp-dashboard-enter");
-        const finishAnimation = () => {
-            element.classList.remove("bpa-upp-dashboard-enter");
-            element.style.removeProperty("--bpa-upp-enter-delay");
-        };
-        element.addEventListener("animationend", event => {
-            if (event.target !== element || event.animationName !== "bpa-upp-fade-in-up") return;
-            finishAnimation();
-        }, { once: true });
-        window.setTimeout(finishAnimation, delay + 700);
-    });
+    animateUppDashboardElements(targets);
 }
 
 function animateUppPieChart(root) {
@@ -2367,7 +2393,12 @@ function animateBpaDashboardToolbarControls(root) {
 
 function animateBpaDashboardEntry(
     root,
-    { includeDashboard = true, includeSelector = true } = {}
+    {
+        includeDashboard = true,
+        includeSelector = true,
+        kpiStartValues,
+        smoothMissingKpiValues = false
+    } = {}
 ) {
     if (!root?.classList.contains("bpa-dashboard-content")) return;
 
@@ -2395,6 +2426,7 @@ function animateBpaDashboardEntry(
             ".bpa-admin-chart-grid .bpa-admin-chart-card, " +
             ".row.g-4.mb-4 > [class*=\"col-\"] > .card"
         )));
+        targets.push(...visibleElements(getBpaDashboardYearSections(root)));
 
         const skuDashboard = container?.querySelector(":scope > .sku-dashboard");
         if (skuDashboard?.getClientRects().length > 0) targets.push(skuDashboard);
@@ -2402,10 +2434,18 @@ function animateBpaDashboardEntry(
 
     if (!targets.length) targets.push(root);
 
-    if (includeDashboard) animateBpaDashboardKpiNumbers(root);
+    if (includeDashboard) {
+        animateBpaDashboardKpiNumbers(
+            root,
+            undefined,
+            undefined,
+            kpiStartValues,
+            { smoothMissingValues: smoothMissingKpiValues }
+        );
+    }
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    targets.forEach((element, index) => {
+    [...new Set(targets)].forEach((element, index) => {
         const animation = element.animate(
             [
                 { opacity: 0, transform: "translateY(12px)" },
@@ -2516,6 +2556,17 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
     if (!card || !toolbar.isConnected || !root.isConnected) return;
     uppDashboardContentController?.abort();
     const previousUnit = root.dataset.dashboardUnit || "BPA";
+    const kpiNumberSelector =
+        ".card-kpi .kpi-number, .kpi-row .kpi-number, .kpi-sub-number, " +
+        ".summary-number, .pie-center-number";
+    const hasMatchingKpiLayout =
+        previousUnit !== "BPA" &&
+        previousUnit !== "UPP" &&
+        unit !== "BPA" &&
+        unit !== "UPP";
+    const previousKpiNumbers = hasMatchingKpiLayout
+        ? [...root.querySelectorAll(kpiNumberSelector)].map(element => element.textContent)
+        : undefined;
     const requestedYear = resetYear
         ? String(new Date().getFullYear())
         : new URL(window.location.href).searchParams.get("tahun")
@@ -2529,6 +2580,10 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
     const isNonUppUnitTransition =
         previousUnit !== unit && previousUnit !== "UPP" && unit !== "UPP";
     const isBpaUnitEntryTransition = previousUnit !== "BPA" && unit === "BPA";
+    const isBpaOrUppToUnitEntryTransition =
+        (previousUnit === "BPA" || previousUnit === "UPP") &&
+        unit !== "BPA" &&
+        unit !== "UPP";
     toolbar.classList.toggle("bpa-dashboard-selector--instant-unit-switch", isNonBpaUnitTransition);
 
     toolbar.querySelectorAll("[data-bpa-dashboard-unit]").forEach(button => {
@@ -2568,10 +2623,24 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
         }
         document.title = dashboardTitle;
         initializeCustomSelects();
-        if (isBpaUnitEntryTransition) {
-            animateBpaDashboardEntry(root, { includeSelector: false });
+        if (isBpaUnitEntryTransition || isBpaOrUppToUnitEntryTransition) {
+            animateBpaDashboardEntry(root, {
+                includeSelector: false,
+                kpiStartValues: previousKpiNumbers,
+                smoothMissingKpiValues: true
+            });
         } else {
-            animateBpaDashboardKpiNumbers(root);
+            if (previousUnit !== unit && unit !== "UPP") {
+                animateBpaDashboardKpiNumbers(
+                    root,
+                    kpiNumberSelector,
+                    undefined,
+                    previousKpiNumbers,
+                    { smoothMissingValues: true }
+                );
+            } else {
+                animateBpaDashboardKpiNumbers(root);
+            }
             if (unit !== "UPP" && previousUnit !== unit) {
                 animateBpaDashboardTitle(root);
             }
@@ -2771,18 +2840,15 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             root.querySelector("#chartsSection")?.after(programToolbar);
             initializeCustomSelects();
             uppProgramDashboard.innerHTML = uppContent.html;
+            animateUppDashboardElements([programToolbar, uppProgramDashboard]);
             root.classList.remove("bpa-upp-dashboard-preloading");
-            await new Promise(resolve => {
-                window.requestAnimationFrame(() => {
-                    window.requestAnimationFrame(resolve);
-                });
-            });
-            animateUppPieChart(root);
         } else if (previousUnit === "UPP" && typeof window.initializeDashboard === "function") {
             await window.initializeDashboard();
         }
         if (result.scripts.length) executeBpaInlineScripts(result.scripts);
-        refreshBpaDashboardCharts(root, { animate: true });
+        if (unit !== "UPP") {
+            refreshBpaDashboardCharts(root, { animate: true });
+        }
         const skuProgressHeading = [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")]
             .find(heading => heading.textContent.includes("Progress SKU"));
         if (!isNonUppUnitTransition && previousUnit !== "BPA" && unit !== "BPA") {

@@ -578,7 +578,7 @@ function kiraPeratusSemasa(array $r) {
 
           <?php
             $unitIcons = [
-              'UAK' => 'bi-moon-stars',
+              'UAK' => 'bi-book',
               'UPU' => 'bi-briefcase',
               'ULK' => 'bi-mortarboard',
               'UPA' => 'bi-tree',

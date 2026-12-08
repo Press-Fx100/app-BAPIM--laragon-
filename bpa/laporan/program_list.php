@@ -537,7 +537,7 @@ if ($role === 'admin') {
                     <?php
                         $unitIcons = [
                             'UPP' => 'bi-clipboard2-check',
-                            'UAK' => 'bi-moon-stars',
+                            'UAK' => 'bi-book',
                             'UPU' => 'bi-briefcase',
                             'ULK' => 'bi-mortarboard',
                             'UPA' => 'bi-tree',

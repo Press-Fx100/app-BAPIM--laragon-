@@ -226,7 +226,7 @@ function updateDatasetUnitFilter() {
     const units = new Set(datasets.map(getDatasetUnit).filter(Boolean));
     const options = [new Option("Semua Unit", "")];
     const unitIcons = {
-        UAK: "bi-moon-stars",
+        UAK: "bi-book",
         UPU: "bi-briefcase",
         ULK: "bi-mortarboard",
         UPA: "bi-tree"

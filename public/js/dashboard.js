@@ -319,18 +319,23 @@ async function initializeDashboard(animateCharts = false, resetToDefault = false
         });
         document.addEventListener("change", event => {
             let animateUnitChange = false;
+            let animateYearChange = false;
             if (event.target?.id === "participantUnitSelect") {
                 selectedParticipantUnit = event.target.value;
                 populateParticipantYearOptions();
                 animateUnitChange = true;
             } else if (event.target?.id === "participantYearSelect") {
                 selectedParticipantYear = event.target.value;
+                animateYearChange = true;
             } else {
                 return;
             }
             participantProgramDrilldown = null;
-            updateParticipantFilterStatCards(true, animateUnitChange);
+            updateParticipantFilterStatCards(true, animateUnitChange, animateYearChange);
             updateCharts(false, true);
+            window.requestAnimationFrame(() => {
+                animateDashboardChartHeaders();
+            });
         });
     }
 
@@ -462,7 +467,7 @@ function updatePieTotal(value) {
     animateDashboardStatNumber(pieTotal, target, 1900);
 }
 
-function updateParticipantFilterStatCards(animate = true, animateUnitChange = false) {
+function updateParticipantFilterStatCards(animate = true, animateUnitChange = false, animateYearChange = false) {
     const yearSelect = document.getElementById("participantYearSelect");
     const unitSelect = document.getElementById("participantUnitSelect");
     const selectedYear = yearSelect?.value || "";
@@ -474,6 +479,7 @@ function updateParticipantFilterStatCards(animate = true, animateUnitChange = fa
     const participantCardLabel = document.getElementById("participantCardLabel");
     const participantCardUnit = document.getElementById("participantCardUnit");
     const previousUnitLabel = participantCardUnit?.textContent.trim();
+    const previousYearLabel = participantCardLabel?.textContent.trim();
     const participantCardUnitDisplay = participantCardUnit?.closest(".participant-card-unit");
     if (participantCardUnitDisplay) {
         participantCardUnitDisplay.hidden = false;
@@ -482,6 +488,16 @@ function updateParticipantFilterStatCards(animate = true, animateUnitChange = fa
         participantCardLabel.textContent = selectedYear
             ? `JUMLAH PESERTA PROGRAM (${selectedYear})`
             : "JUMLAH PESERTA PROGRAM";
+        if (
+            animateYearChange &&
+            previousYearLabel &&
+            previousYearLabel !== participantCardLabel.textContent.trim()
+        ) {
+            animateDashboardStatCardLabel(
+                participantCardLabel,
+                "participant-card-unit-enter"
+            );
+        }
     }
     if (participantCardUnit) {
         participantCardUnit.textContent = selectedUnit;
@@ -634,54 +650,6 @@ function setupDashboardStatCards() {
     });
 }
 
-function animateUppChartCards() {
-    const root = document.querySelector(".bpa-shell-page.dashboard-page");
-    const cards = [...(root?.querySelectorAll("#chartsSection .chart-card") || [])]
-        .filter(card => card.getClientRects().length > 0);
-
-    cards.forEach((card, index) => {
-        card.classList.remove("bpa-upp-dashboard-enter");
-        const delay = index * 55;
-        card.style.setProperty("--bpa-upp-enter-delay", `${delay}ms`);
-        void card.offsetWidth;
-        card.classList.add("bpa-upp-dashboard-enter");
-
-        let timeoutId;
-        const cleanup = () => {
-            card.classList.remove("bpa-upp-dashboard-enter");
-            card.style.removeProperty("--bpa-upp-enter-delay");
-            card.removeEventListener("animationend", finishAnimation);
-            window.clearTimeout(timeoutId);
-        };
-        const finishAnimation = event => {
-            if (event.target === card && event.animationName === "bpa-upp-fade-in-up") {
-                cleanup();
-            }
-        };
-
-        card.addEventListener("animationend", finishAnimation);
-        timeoutId = window.setTimeout(cleanup, delay + 700);
-    });
-}
-
-function animateUppChartAreas() {
-    const root = document.querySelector(".bpa-shell-page.dashboard-page");
-    const areas = [...(root?.querySelectorAll(
-        "#chartsSection .chart-wrapper, #chartsSection .pie-wrapper"
-    ) || [])].filter(area => area.getClientRects().length > 0);
-
-    areas.forEach(area => {
-        area.classList.remove("bpa-upp-chart-area-enter");
-        void area.offsetWidth;
-        area.classList.add("bpa-upp-chart-area-enter");
-        area.addEventListener("animationend", event => {
-            if (event.target === area && event.animationName === "bpa-upp-fade-in-up") {
-                area.classList.remove("bpa-upp-chart-area-enter");
-            }
-        }, { once: true });
-    });
-}
-
 function animateUppModeHeaderAndControls(root) {
     const title = root.querySelector(".bpa-upp-dashboard-title");
     const controls = [...(root.querySelectorAll(".bpa-upp-dashboard-actions > .bpa-admin-action") || [])]
@@ -733,10 +701,6 @@ function setDashboardMode(mode, animateEntrance = true, animateParticipantStats 
     if (isParticipants) {
         updateParticipantFilterStatCards(animateParticipantStats);
     }
-    if (animateEntrance && previousMode !== mode) {
-        animateUppChartCards();
-    }
-
     const dashboardContentTitle = document.getElementById("dashboardDataTitle");
     const dashboardContentDescription = document.getElementById("dashboardDataDescription");
     const analysisTitle = document.getElementById("datasetAnalysisTitle");
@@ -867,6 +831,11 @@ function setDashboardMode(mode, animateEntrance = true, animateParticipantStats 
         barChartDescription.textContent = isParticipants
             ? "Program dengan nama yang sama digabungkan. Pilih program untuk melihat pecahan mengikut tahun."
             : "Jumlah penerima bantuan dalam setiap kategori status.";
+    }
+    if (previousMode !== mode) {
+        window.requestAnimationFrame(() => {
+            animateDashboardChartHeaders();
+        });
     }
 
     if (!dashboardRowsLoaded) {
@@ -2562,25 +2531,12 @@ function destroyCharts() {
 }
 
 function updateCharts(animateEntrance = false, animateDataInPlace = false) {
-    if (animateEntrance) {
-        animateUppChartAreas();
-    }
     updateBarChart(animateEntrance, animateDataInPlace);
     updatePieChart(animateEntrance, animateDataInPlace);
 }
 
 function animatePieChartOut(chart) {
     if (pieChartExitInProgress) {
-        return;
-    }
-
-    const chartCard = chart.canvas?.closest(".chart-card");
-    if (chartCard?.classList.contains("bpa-upp-dashboard-enter")) {
-        chart.destroy();
-        if (pieChart === chart) {
-            pieChart = null;
-        }
-        updatePieChart(true);
         return;
     }
 
@@ -2904,6 +2860,32 @@ function updateDashboardChartHeader(title, titleText, description, descriptionTe
     });
 }
 
+function animateDashboardChartHeaders() {
+    if (shouldReduceDashboardMotion()) return;
+
+    [
+        "pieChartTitle",
+        "pieChartDescription",
+        "barChartTitle",
+        "barChartDescription"
+    ].forEach(id => {
+        const element = document.getElementById(id);
+        if (!element) return;
+
+        element.classList.remove("bpa-upp-chart-header-text-enter");
+        void element.offsetWidth;
+        element.classList.add("bpa-upp-chart-header-text-enter");
+        element.addEventListener("animationend", event => {
+            if (
+                event.target === element &&
+                event.animationName === "bpa-upp-chart-header-text-enter"
+            ) {
+                element.classList.remove("bpa-upp-chart-header-text-enter");
+            }
+        }, { once: true });
+    });
+}
+
 function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
     pieLegend.innerHTML =
         "";
@@ -3040,9 +3022,10 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
         const shouldAnimate = !shouldReduceDashboardMotion();
         pieChart.options.animation = {
             ...pieChart.options.animation,
-            duration: shouldAnimate ? 1100 : 0,
+            duration: shouldAnimate ? 1300 : 0,
             animateRotate: true,
-            animateScale: false
+            animateScale: false,
+            easing: "easeOutCubic"
         };
         pieChart.options.onClick = (event, elements) => {
             handleChartEntrySelection(
@@ -3092,9 +3075,10 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
                 },
                 cutout: "64%",
                 animation: {
-                    duration: shouldAnimate ? 1100 : 0,
+                    duration: shouldAnimate ? 1300 : 0,
                     animateRotate: true,
-                    animateScale: false
+                    animateScale: false,
+                    easing: "easeOutCubic"
                 },
                 transitions: {
                     resize: { animation: { duration: 0 } }
