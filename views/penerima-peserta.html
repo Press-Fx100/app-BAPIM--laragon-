@@ -3,6 +3,7 @@
         <div class="bpa-dashboard-selector recipient-participant-switcher" role="group" aria-label="Pilih senarai">
             <button type="button" class="bpa-dashboard-card bpa-dashboard-card--blue"
                 data-recipient-participant-view="recipients"
+                data-access-page="recipients"
                 aria-controls="recipientParticipantRecipients" aria-pressed="true">
                 <span class="bpa-dashboard-card__accent" aria-hidden="true"></span>
                 <span class="bpa-dashboard-card__copy">
@@ -13,6 +14,7 @@
             </button>
             <button type="button" class="bpa-dashboard-card bpa-dashboard-card--purple"
                 data-recipient-participant-view="participants"
+                data-access-page="participants"
                 aria-controls="recipientParticipantParticipants" aria-pressed="false">
                 <span class="bpa-dashboard-card__accent" aria-hidden="true"></span>
                 <span class="bpa-dashboard-card__copy">
@@ -23,6 +25,7 @@
             </button>
             <button type="button" class="bpa-dashboard-card bpa-dashboard-card--teal"
                 data-recipient-participant-view="usahawan10k"
+                data-access-page="usahawan10k"
                 aria-controls="recipientParticipantUsahawan10k" aria-pressed="false">
                 <span class="bpa-dashboard-card__accent" aria-hidden="true"></span>
                 <span class="bpa-dashboard-card__copy">
@@ -51,7 +54,7 @@
         <section id="recipientParticipantUsahawan10k" class="recipient-participant-view" aria-label="Usahawan 10K" hidden>
             <div class="dashboard-content participant-page usahawan10k-page">
                 <div class="usahawan10k-title-actions">
-                    <button type="button" id="usahawan10kAddButton" data-permission-edit="participants"
+                    <button type="button" id="usahawan10kAddButton" data-permission-edit="usahawan10k"
                         class="recipient-participant-title-action recipient-participant-title-action--add">
                         <span class="recipient-participant-title-action-icon" aria-hidden="true">
                             <i class="bi bi-plus-lg"></i>
@@ -107,7 +110,7 @@
                                     </div>
                                 </div>
                                 <div class="toolbar-actions">
-                                    <button type="button" id="usahawan10kSaveButton" data-permission-edit="participants"
+                                    <button type="button" id="usahawan10kSaveButton" data-permission-edit="usahawan10k"
                                         class="toolbar-button icon-button dataset-save-button" disabled
                                         title="Disimpan" aria-label="Disimpan">
                                         <i class="bi bi-floppy" aria-hidden="true"></i>
@@ -207,7 +210,7 @@
         </div>
     </div>
     <footer class="bpa-budget-modal-footer">
-        <button type="button" id="usahawan10kConfirmAdd" data-permission-edit="participants"
+        <button type="button" id="usahawan10kConfirmAdd" data-permission-edit="usahawan10k"
             class="budget-list-action bpa-budget-save-button">
             <span class="budget-list-action-icon"><i class="bi bi-plus-lg" aria-hidden="true"></i></span>
             <span>Tambah</span>
@@ -224,7 +227,7 @@
         <p id="usahawan10kDeleteMessage"></p>
         <div class="delete-confirmation-actions">
             <button type="button" id="usahawan10kCancelDelete" class="cancel-delete">Batal</button>
-            <button type="button" id="usahawan10kConfirmDelete" data-permission-edit="participants"
+            <button type="button" id="usahawan10kConfirmDelete" data-permission-edit="usahawan10k"
                 class="confirm-delete">Padam</button>
         </div>
     </div>

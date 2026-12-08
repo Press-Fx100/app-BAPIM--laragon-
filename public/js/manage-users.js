@@ -39,6 +39,7 @@ function initializeUserManagement() {
     const bapimPageDefinitions = [
         { key: "recipients", label: "Penerima Bantuan", editable: true, action: "Boleh sunting rekod" },
         { key: "participants", label: "Peserta Program", editable: true, action: "Boleh sunting rekod" },
+        { key: "usahawan10k", label: "Usahawan 10K", editable: true, action: "Boleh sunting rekod" },
         { key: "upload", label: "Muat Naik Set Data", editable: true, action: "Boleh muat naik dan urus set data" },
         { key: "dataset", label: "Paparan Set Data", editable: true, action: "Boleh sunting set data" },
         { key: "activity", label: "Aktiviti Pengguna", editable: false },
@@ -95,7 +96,7 @@ function initializeUserManagement() {
                 {
                     label: "Penerima & Peserta",
                     children: bapimPageDefinitions.filter(page =>
-                        ["recipients", "participants", "upload", "dataset"].includes(page.key)
+                        ["recipients", "participants", "usahawan10k", "upload", "dataset"].includes(page.key)
                     )
                 }
             ]
@@ -242,7 +243,7 @@ function initializeUserManagement() {
     function defaultNewUserPermissions(level, unit = unitInput.value) {
         const permissions = defaultPermissions(level, unit);
         if (level === 2) {
-            ["recipients", "participants", "upload", "dataset"].forEach(key => {
+            ["recipients", "participants", "usahawan10k", "upload", "dataset"].forEach(key => {
                 permissions[key] = { access: false, edit: false };
             });
             bpaAccessSections[0].children.forEach(page => {

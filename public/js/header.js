@@ -16,7 +16,9 @@ function canAccessAppPage(page) {
     if (page === "account") return true;
     if (Number(user.accessLevel) === 0) return true;
     if (page === "recipientParticipants") {
-        return canAccessAppPage("recipients") && canAccessAppPage("participants");
+        return canAccessAppPage("recipients")
+            || canAccessAppPage("participants")
+            || canAccessAppPage("usahawan10k");
     }
     return user.permissions?.[page]?.access === true;
 }
@@ -26,7 +28,11 @@ function canEditAppPage(page) {
     if (!user) return false;
     if (page === "account") return true;
     if (page === "recipientParticipants") {
-        return canEditAppPage("recipients") && canEditAppPage("participants");
+        const activeView = document.querySelector(
+            ".recipient-participant-shell [data-recipient-participant-view][aria-pressed='true']"
+        )?.dataset.recipientParticipantView;
+        if (activeView) return canEditAppPage(activeView);
+        return ["recipients", "participants", "usahawan10k"].some(canEditAppPage);
     }
     return canAccessAppPage(page) && user.permissions?.[page]?.edit === true;
 }
@@ -78,6 +84,7 @@ function applyAppPermissions() {
             ".dataset-table td.selected-cell, .dataset-table td.active-cell"
         ).forEach(cell => cell.classList.remove("selected-cell", "active-cell"));
     }
+    document.dispatchEvent(new Event("app:permissions-updated"));
 }
 
 window.canAccessAppPage = canAccessAppPage;

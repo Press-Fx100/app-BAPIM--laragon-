@@ -126,6 +126,7 @@ function defaultPagePermissions(int $accessLevel, string $unit = ''): array
         'dashboard' => ['access' => true, 'edit' => false],
         'recipients' => ['access' => true, 'edit' => $editable],
         'participants' => ['access' => true, 'edit' => $editable],
+        'usahawan10k' => ['access' => true, 'edit' => $editable],
         'upload' => ['access' => true, 'edit' => $editable],
         'dataset' => ['access' => true, 'edit' => $editable],
         'activity' => ['access' => true, 'edit' => false],
@@ -202,6 +203,13 @@ function userPagePermissions(array $user): array
             $permissions[$page]['access'] = filter_var($stored[$page]['access'] ?? $defaults['access'], FILTER_VALIDATE_BOOLEAN);
             $permissions[$page]['edit'] = $defaults['edit']
                 && filter_var($stored[$page]['edit'] ?? $defaults['edit'], FILTER_VALIDATE_BOOLEAN);
+        }
+        if (!is_array($stored['usahawan10k'] ?? null)) {
+            $legacyAccess = $permissions['recipients']['access']
+                && $permissions['participants']['access'];
+            $permissions['usahawan10k']['access'] = $legacyAccess;
+            $permissions['usahawan10k']['edit'] = $legacyAccess
+                && $permissions['participants']['edit'];
         }
         if (is_array($stored['bpa'] ?? null) && array_key_exists('access', $stored['bpa'])) {
             $legacyBpaAccess = filter_var($stored['bpa']['access'], FILTER_VALIDATE_BOOLEAN);
@@ -373,7 +381,8 @@ function canAccessUserPage(array $user, string $page): bool
     $permissions = userPagePermissions($user);
     if ($page === 'recipientParticipants') {
         return (bool)($permissions['recipients']['access'] ?? false)
-            && (bool)($permissions['participants']['access'] ?? false);
+            || (bool)($permissions['participants']['access'] ?? false)
+            || (bool)($permissions['usahawan10k']['access'] ?? false);
     }
     return (bool)($permissions[$page]['access'] ?? false);
 }
@@ -570,6 +579,7 @@ function streamExcelExport(PDO $pdo, array $payload): never
         'recipients' => ['recipients', 'dashboard'],
         'participants' => ['participants', 'dashboard'],
         'recipientParticipants' => ['recipientParticipants', 'dashboard'],
+        'usahawan10k' => ['usahawan10k'],
     ];
     if (!is_string($permission) || !isset($permissionPages[$permission])) {
         jsonResponse(['success' => false, 'error' => 'Invalid Excel export permission.'], 400);
@@ -1962,7 +1972,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
     }
     if ($path === '/api/usahawan-10k' && $method === 'GET') {
         $user = requireApiUser($pdo);
-        if (!canAccessUserPage($user, 'recipientParticipants') && !canAccessUserPage($user, 'dashboard')) {
+        if (!canAccessUserPage($user, 'usahawan10k')) {
             jsonResponse(['success' => false, 'error' => 'You do not have permission to view Usahawan 10K records.'], 403);
         }
         $records = [];
@@ -2013,8 +2023,8 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         $account = requireApiUser($pdo);
         $permissions = userPagePermissions($account);
         if (
-            !canAccessUserPage($account, 'recipientParticipants')
-            || empty($permissions['participants']['edit'])
+            !canAccessUserPage($account, 'usahawan10k')
+            || empty($permissions['usahawan10k']['edit'])
         ) {
             jsonResponse(['success' => false, 'error' => 'You do not have permission to edit Usahawan 10K records.'], 403);
         }

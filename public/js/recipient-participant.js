@@ -941,7 +941,7 @@
             const actionCell = document.createElement("td");
             actionCell.className = "row-action-cell";
             applyUsahawan10kWidth(actionCell, usahawan10kColumns.length + 1);
-            if (typeof window.canEditAppPage === "function" && window.canEditAppPage("participants")) {
+            if (typeof window.canEditAppPage === "function" && window.canEditAppPage("usahawan10k")) {
                 const deleteButton = document.createElement("button");
                 deleteButton.type = "button";
                 deleteButton.className = "row-delete-button";
@@ -1092,7 +1092,7 @@
     }
 
     function startUsahawan10kEditing(cell, record, field, initialCharacter = null) {
-        if (typeof window.canEditAppPage !== "function" || !window.canEditAppPage("participants")) return;
+        if (typeof window.canEditAppPage !== "function" || !window.canEditAppPage("usahawan10k")) return;
         if (isViewSelected("usahawan10k")) activateUsahawan10kUnsavedHooks();
         if (usahawan10kEditing) return;
         const state = { cell, record, field, oldValue: String(record[field] ?? "") };
@@ -1362,7 +1362,7 @@
                 worksheetData,
                 `usahawan-10k-${new Date().toISOString().slice(0, 10)}.xlsx`,
                 "Usahawan 10K",
-                "recipientParticipants"
+                "usahawan10k"
             );
         } catch (error) {
             console.error("Usahawan 10K Excel export error:", error);
@@ -1379,8 +1379,14 @@
 
         root.dataset.switcherReady = "true";
         const buttons = [...root.querySelectorAll("[data-recipient-participant-view]")];
+        let initialViewResolved = false;
+        const canAccessView = key =>
+            !window.appCurrentUser ||
+            typeof window.canAccessAppPage !== "function" ||
+            window.canAccessAppPage(key);
         const selectView = key => {
-            if (!views[key]) return;
+            if (!views[key] || !canAccessView(key)) return;
+            initialViewResolved = true;
             const previousKey = buttons.find(button => button.getAttribute("aria-pressed") === "true")
                 ?.dataset.recipientParticipantView;
             const switched = previousKey !== key;
@@ -1399,12 +1405,44 @@
             const root = document.querySelector(".recipient-participant-shell");
             if (shouldAnimate) root.dataset.transitionTo = key;
             const loading = loadView(key);
+            window.applyAppPermissions?.();
             if (shouldAnimate && panel?.dataset.loaded === "true") {
                 animateViewTransition(key);
                 delete root.dataset.transitionTo;
             }
             return loading;
         };
+
+        const applyViewPermissions = () => {
+            if (!window.appCurrentUser) return;
+            const accessibleButtons = buttons.filter(button =>
+                canAccessView(button.dataset.recipientParticipantView)
+            );
+            buttons.forEach(button => {
+                button.hidden = !canAccessView(button.dataset.recipientParticipantView);
+            });
+            root.hidden = accessibleButtons.length === 0;
+            if (!accessibleButtons.length) return;
+
+            const activeButton = buttons.find(button =>
+                button.getAttribute("aria-pressed") === "true"
+            );
+            const requestedView = new URLSearchParams(window.location.search).get("view");
+            const targetButton = !initialViewResolved && accessibleButtons.find(button =>
+                button.dataset.recipientParticipantView === requestedView
+            ) || (activeButton && canAccessView(activeButton.dataset.recipientParticipantView)
+                ? activeButton
+                : accessibleButtons[0]);
+            const targetView = targetButton.dataset.recipientParticipantView;
+            const panel = document.getElementById(views[targetView].panelId);
+            if (
+                targetButton !== activeButton ||
+                (panel && panel.dataset.loaded !== "true" && panel.dataset.loading !== "true")
+            ) {
+                selectView(targetView);
+            }
+        };
+        document.addEventListener("app:permissions-updated", applyViewPermissions);
 
         buttons.forEach(button => {
             button.addEventListener("click", () => {
@@ -1490,12 +1528,13 @@
             usahawan10kPage = Math.max(1, Math.ceil(usahawan10kFilteredRecords.length / usahawan10kPageSize));
             renderUsahawan10kTable();
         });
-        const requestedView = new URLSearchParams(window.location.search).get("view");
-        const initialView = ["participants", "usahawan10k"].includes(requestedView)
-            ? requestedView
-            : "recipients";
-        preloadViewAfterPageReady(initialView === "participants" ? "recipients" : "participants");
-        return selectView(initialView);
+        if (!window.appCurrentUser) return;
+        applyViewPermissions();
+        const selectedView = buttons.find(button =>
+            button.getAttribute("aria-pressed") === "true"
+        )?.dataset.recipientParticipantView;
+        const preloadView = selectedView === "participants" ? "recipients" : "participants";
+        if (canAccessView(preloadView)) preloadViewAfterPageReady(preloadView);
     }
 
     function registerInitialization() {

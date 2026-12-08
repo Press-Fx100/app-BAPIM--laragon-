@@ -24,6 +24,7 @@ let programFilterTimer = null;
 const customSelectPortalMenus = new WeakMap();
 const customSelectPortalOwners = new WeakMap();
 const customSelectPortalPositions = new WeakMap();
+const appScrollAnimations = new WeakMap();
 const programDateRangeStates = new WeakMap();
 const unitProgramDatePickerMenus = new WeakMap();
 const unitProgramDateMenuPickers = new WeakMap();
@@ -32,11 +33,10 @@ let bpaAppAlertTimer = null;
 
 (() => {
     const scrollFactor = 0.6;
-    const scrollAnimations = new WeakMap();
     const scrollableOverflow = /^(auto|scroll|overlay)$/;
 
     const queueScroll = (element, axis, delta) => {
-        let state = scrollAnimations.get(element);
+        let state = appScrollAnimations.get(element);
         if (!state) {
             state = {
                 left: element.scrollLeft,
@@ -44,7 +44,7 @@ let bpaAppAlertTimer = null;
                 frame: 0,
                 lastFrame: 0
             };
-            scrollAnimations.set(element, state);
+            appScrollAnimations.set(element, state);
         }
 
         const isVertical = axis === "y";
@@ -91,7 +91,7 @@ let bpaAppAlertTimer = null;
             const overflow = axis === "y" ? style.overflowY : style.overflowX;
             const scrollSize = axis === "y" ? element.scrollHeight : element.scrollWidth;
             const clientSize = axis === "y" ? element.clientHeight : element.clientWidth;
-            const scrollState = scrollAnimations.get(element);
+            const scrollState = appScrollAnimations.get(element);
             const position = axis === "y"
                 ? scrollState?.top ?? element.scrollTop
                 : scrollState?.left ?? element.scrollLeft;
@@ -146,6 +146,13 @@ let bpaAppAlertTimer = null;
         if (targetY) queueScroll(targetY, "y", deltaY * scrollFactor);
     }, { capture: true, passive: false });
 })();
+
+function cancelAppScrollAnimation(element) {
+    const state = appScrollAnimations.get(element);
+    if (!state) return;
+    if (state.frame) window.cancelAnimationFrame(state.frame);
+    appScrollAnimations.delete(element);
+}
 
 function showBpaAppAlert(message, type = "info") {
     if (!message) return;
@@ -4021,6 +4028,12 @@ function updateHistory(target, replace) {
     }
 }
 
+function resetPageContentScroll() {
+    if (!pageContent) return;
+    cancelAppScrollAnimation(pageContent);
+    pageContent.scrollTop = 0;
+}
+
 async function notifyPageLoaded() {
     pageLoadTasks = [];
     document.dispatchEvent(new Event("app:page-loaded"));
@@ -4165,9 +4178,9 @@ async function navigateTo(url, replace = false) {
             await replacePageContent(() => {
                 removeBpaPageStyles();
                 pageContent.replaceChildren(dashboardNode);
-                if (pageChanged) pageContent.scrollTop = 0;
+                if (pageChanged) resetPageContentScroll();
             });
-            if (pageChanged && pageContent) pageContent.scrollTop = 0;
+            if (pageChanged) resetPageContentScroll();
             displayedPagePath = targetPathname;
             updateHistory(target, replace);
             updateActiveNavigation(targetPathname);
@@ -4232,9 +4245,9 @@ async function navigateTo(url, replace = false) {
                 removeBpaPageStyles();
             }
             pageContent.innerHTML = markup;
-            if (pageChanged) pageContent.scrollTop = 0;
+            if (pageChanged) resetPageContentScroll();
         });
-        if (pageChanged && pageContent) pageContent.scrollTop = 0;
+        if (pageChanged) resetPageContentScroll();
         displayedPagePath = targetPathname;
         if (isBpaPage && parsedPage) {
             await executeBpaPageScripts(parsedPage, target.href);
