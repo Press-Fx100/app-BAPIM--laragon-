@@ -11064,6 +11064,10 @@ body.create-account-document {
     overflow: hidden;
 }
 
+.bpa-create-dialog--unit-program.unit-program-date-open {
+    overflow: visible;
+}
+
 .bpa-create-dialog.bpa-create-dialog--select-open {
     overflow: visible;
 }
@@ -11246,7 +11250,9 @@ body.create-account-document {
 
 .bpa-create-dialog--unit-program .unit-program-date-button {
     display: flex;
+    box-sizing: border-box;
     width: 100%;
+    max-width: 240px;
     min-height: 42px;
     align-items: center;
     gap: 10px;
@@ -11257,6 +11263,7 @@ body.create-account-document {
     color: var(--text-primary);
     font: 13px/22px var(--app-font-family);
     text-align: left;
+    white-space: nowrap;
     cursor: pointer;
     transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
 }
@@ -11619,6 +11626,7 @@ body.create-account-document {
     .bpa-create-dialog--unit-program .bpa-unit-program-form-grid > .bpa-unit-program-form-field--wide {
         grid-column: auto;
     }
+
 }
 
 .sku-unit-position-row {

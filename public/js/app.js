@@ -22,10 +22,130 @@ let leaveConfirmationPending = false;
 let bpaAddModal = null;
 let programFilterTimer = null;
 const customSelectPortalMenus = new WeakMap();
+const customSelectPortalOwners = new WeakMap();
 const customSelectPortalPositions = new WeakMap();
 const programDateRangeStates = new WeakMap();
+const unitProgramDatePickerMenus = new WeakMap();
+const unitProgramDateMenuPickers = new WeakMap();
 let activeBpaAppAlert = null;
 let bpaAppAlertTimer = null;
+
+(() => {
+    const scrollFactor = 0.6;
+    const scrollAnimations = new WeakMap();
+    const scrollableOverflow = /^(auto|scroll|overlay)$/;
+
+    const queueScroll = (element, axis, delta) => {
+        let state = scrollAnimations.get(element);
+        if (!state) {
+            state = {
+                left: element.scrollLeft,
+                top: element.scrollTop,
+                frame: 0,
+                lastFrame: 0
+            };
+            scrollAnimations.set(element, state);
+        }
+
+        const isVertical = axis === "y";
+        const scrollSize = isVertical ? element.scrollHeight : element.scrollWidth;
+        const clientSize = isVertical ? element.clientHeight : element.clientWidth;
+        const key = isVertical ? "top" : "left";
+        state[key] = Math.max(0, Math.min(
+            state[key] + delta,
+            scrollSize - clientSize
+        ));
+        if (state.frame) return;
+
+        const animate = timestamp => {
+            const elapsed = state.lastFrame
+                ? Math.min(timestamp - state.lastFrame, 50)
+                : 16;
+            const progress = 1 - Math.exp(-elapsed / 75);
+            const topDifference = state.top - element.scrollTop;
+            const leftDifference = state.left - element.scrollLeft;
+
+            if (Math.abs(topDifference) < 0.5 && Math.abs(leftDifference) < 0.5) {
+                element.scrollTop = state.top;
+                element.scrollLeft = state.left;
+                state.frame = 0;
+                state.lastFrame = 0;
+                return;
+            }
+
+            element.scrollTop += topDifference * progress;
+            element.scrollLeft += leftDifference * progress;
+            state.lastFrame = timestamp;
+            state.frame = window.requestAnimationFrame(animate);
+        };
+
+        state.frame = window.requestAnimationFrame(animate);
+    };
+
+    const findScrollableTarget = (target, axis, delta) => {
+        let element = target instanceof Element ? target : target?.parentElement;
+
+        while (element) {
+            const isDocumentRoot = element === document.scrollingElement;
+            const style = window.getComputedStyle(element);
+            const overflow = axis === "y" ? style.overflowY : style.overflowX;
+            const scrollSize = axis === "y" ? element.scrollHeight : element.scrollWidth;
+            const clientSize = axis === "y" ? element.clientHeight : element.clientWidth;
+            const scrollState = scrollAnimations.get(element);
+            const position = axis === "y"
+                ? scrollState?.top ?? element.scrollTop
+                : scrollState?.left ?? element.scrollLeft;
+            const maxPosition = scrollSize - clientSize;
+            const overscrollBehavior = axis === "y"
+                ? style.overscrollBehaviorY
+                : style.overscrollBehaviorX;
+
+            if (
+                (isDocumentRoot || scrollableOverflow.test(overflow)) &&
+                maxPosition > 1
+            ) {
+                if (delta < 0 && position > 0) return element;
+                if (delta > 0 && position < maxPosition - 1) return element;
+                if (overscrollBehavior === "contain" || overscrollBehavior === "none") return null;
+            }
+            element = element.parentElement;
+        }
+
+        return null;
+    };
+
+    document.addEventListener("wheel", event => {
+        if (event.ctrlKey) return;
+
+        let deltaX = event.deltaX;
+        let deltaY = event.deltaY;
+        if (event.shiftKey && deltaX === 0) {
+            deltaX = deltaY;
+            deltaY = 0;
+        }
+
+        if (event.deltaMode === 1) {
+            deltaX *= 16;
+            deltaY *= 16;
+        } else if (event.deltaMode === 2) {
+            deltaX *= window.innerWidth;
+            deltaY *= window.innerHeight;
+        }
+
+        const control = event.target instanceof Element
+            ? event.target.closest("select, input[type='number'], input[type='range']")
+            : null;
+        if (control) return;
+
+        const targetX = findScrollableTarget(event.target, "x", deltaX);
+        const targetY = findScrollableTarget(event.target, "y", deltaY);
+        if (!targetX && !targetY) return;
+
+        event.preventDefault();
+        if (targetX) queueScroll(targetX, "x", deltaX * scrollFactor);
+        if (targetY) queueScroll(targetY, "y", deltaY * scrollFactor);
+    }, { capture: true, passive: false });
+})();
 
 function showBpaAppAlert(message, type = "info") {
     if (!message) return;
@@ -338,7 +458,9 @@ document.addEventListener("click", event => {
     if (!(event.target instanceof Element)) return;
     const option = event.target.closest(".custom-select-option");
     if (option && !option.disabled) {
-        const wrapper = option.closest(".custom-select");
+        const menu = option.closest(".custom-select-menu");
+        const wrapper = option.closest(".custom-select") ||
+            (menu ? customSelectPortalOwners.get(menu) : null);
         const select = wrapper?.querySelector("select");
         if (!wrapper || !select) return;
 
@@ -396,6 +518,7 @@ function closeCustomSelect(wrapper) {
     }
     if (!menu || !select) return;
     customSelectPortalMenus.delete(wrapper);
+    customSelectPortalOwners.delete(menu);
     menu.classList.remove(
         "custom-select-menu-portal",
         "custom-select-menu-dialog-portal",
@@ -480,6 +603,7 @@ function openCustomSelect(wrapper, button) {
         }
         portalRoot.appendChild(menu);
         customSelectPortalMenus.set(wrapper, menu);
+        customSelectPortalOwners.set(menu, wrapper);
         positionCustomSelectPortal(menu, button);
         const reposition = () => {
             if (menu.classList.contains("custom-select-menu-portal")) {
@@ -986,10 +1110,11 @@ function updateProgramDateFilterButton(root, start, end) {
 
 function renderProgramDateRange(picker) {
     const state = programDateRangeStates.get(picker);
-    const monthLabel = picker.querySelector("[data-program-calendar-month]");
-    const daysContainer = picker.querySelector("[data-program-calendar-days]");
-    const preview = picker.querySelector("[data-program-date-preview]");
-    const applyButton = picker.querySelector("[data-program-date-apply]");
+    const calendar = unitProgramDatePickerMenus.get(picker) || picker;
+    const monthLabel = calendar.querySelector("[data-program-calendar-month]");
+    const daysContainer = calendar.querySelector("[data-program-calendar-days]");
+    const preview = calendar.querySelector("[data-program-date-preview]");
+    const applyButton = calendar.querySelector("[data-program-date-apply]");
     if (!state || !monthLabel || !daysContainer || !preview || !applyButton) return;
 
     const year = state.month.getFullYear();
@@ -3027,20 +3152,56 @@ function formatUnitProgramDate(value) {
     return value ? formatProgramDateKey(value) : "Pilih tarikh";
 }
 
+function positionUnitProgramDateMenu(picker) {
+    const menu = unitProgramDatePickerMenus.get(picker);
+    const button = picker.querySelector(".unit-program-date-button");
+    const dialog = picker.closest("dialog");
+    if (!menu || !button || !dialog) return;
+
+    const buttonRect = button.getBoundingClientRect();
+    const dialogRect = dialog.getBoundingClientRect();
+    const menuWidth = menu.offsetWidth;
+    const menuHeight = menu.offsetHeight;
+    const left = Math.max(8, Math.min(
+        buttonRect.left,
+        window.innerWidth - menuWidth - 8
+    ));
+    const spaceBelow = window.innerHeight - buttonRect.bottom - 8;
+    const spaceAbove = buttonRect.top - 8;
+    const desiredTop = spaceBelow >= menuHeight || spaceBelow >= spaceAbove
+        ? buttonRect.bottom + 8
+        : buttonRect.top - menuHeight - 8;
+    const top = Math.max(8, Math.min(
+        desiredTop,
+        window.innerHeight - menuHeight - 8
+    ));
+
+    menu.style.left = `${left - dialogRect.left - dialog.clientLeft}px`;
+    menu.style.top = `${top - dialogRect.top - dialog.clientTop}px`;
+}
+
 function updateUnitProgramDateButtons(picker) {
     const form = picker.closest("form");
     const start = form?.querySelector('[name="tarikh_mula"]')?.value || "";
     const end = form?.querySelector('[name="tarikh_tamat"]')?.value || "";
-    const startButton = form?.querySelector('[data-unit-program-date="start"]');
-    const endButton = form?.querySelector('[data-unit-program-date="end"]');
-    if (startButton) startButton.querySelector("[data-date-label]").textContent = formatUnitProgramDate(start);
-    if (endButton) endButton.querySelector("[data-date-label]").textContent = formatUnitProgramDate(end);
+    const rangeButton = form?.querySelector("[data-unit-program-date-range]");
+    if (!rangeButton) return;
+    const label = start || end
+        ? `${start ? formatUnitProgramDate(start) : "Pilih tarikh mula"} - ${
+            end ? formatUnitProgramDate(end) : "Pilih tarikh tamat"
+        }`
+        : "Pilih julat tarikh";
+    rangeButton.querySelector("[data-date-label]").textContent = label;
 }
 
 function initializeUnitProgramDatePicker(form) {
     const startInput = form.querySelector('[name="tarikh_mula"][type="date"]');
     const endInput = form.querySelector('[name="tarikh_tamat"][type="date"]');
     if (!startInput || !endInput || startInput.dataset.unitProgramDateReady === "true") return;
+    const dialog = form.closest("dialog");
+    if (!dialog) return;
+    dialog.querySelectorAll(":scope > .unit-program-date-menu").forEach(menu => menu.remove());
+    dialog.classList.remove("unit-program-date-open");
 
     const picker = document.createElement("div");
     picker.className = "unit-program-date-picker";
@@ -3064,34 +3225,47 @@ function initializeUnitProgramDatePicker(form) {
         </div>
     `;
 
-    const buttons = [
-        { input: startInput, key: "start", label: "Pilih tarikh mula" },
-        { input: endInput, key: "end", label: "Pilih tarikh tamat" }
-    ];
-    for (const { input, key, label } of buttons) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "unit-program-date-button";
-        button.dataset.unitProgramDate = key;
-        button.setAttribute("aria-label", label);
-        button.setAttribute("aria-haspopup", "dialog");
-        button.setAttribute("aria-expanded", "false");
-        button.innerHTML = '<i class="bi bi-calendar3" aria-hidden="true"></i><span data-date-label></span>';
+    const rangeButton = document.createElement("button");
+    rangeButton.type = "button";
+    rangeButton.className = "unit-program-date-button";
+    rangeButton.dataset.unitProgramDateRange = "";
+    rangeButton.setAttribute("aria-label", "Pilih tarikh mula dan tarikh tamat");
+    rangeButton.setAttribute("aria-haspopup", "dialog");
+    rangeButton.setAttribute("aria-expanded", "false");
+    rangeButton.innerHTML = '<i class="bi bi-calendar3" aria-hidden="true"></i><span data-date-label></span>';
+
+    for (const input of [startInput, endInput]) {
         input.classList.add("unit-program-date-value");
         input.dataset.unitProgramDateReady = "true";
         input.tabIndex = -1;
         input.setAttribute("aria-hidden", "true");
-        input.parentElement?.append(button);
     }
 
     const startColumn = startInput.closest(".col-md-3") || startInput.parentElement;
-    startColumn?.classList.add("unit-program-date-anchor");
-    startColumn?.append(picker);
-    picker.append(menu);
-    const startButton = startInput.parentElement?.querySelector('[data-unit-program-date="start"]');
-    const endButton = endInput.parentElement?.querySelector('[data-unit-program-date="end"]');
-    if (startButton) picker.prepend(startButton);
-    if (endButton) endInput.parentElement?.append(endButton);
+    const endColumn = endInput.closest(".col-md-3") || endInput.parentElement;
+    if (!startColumn || !endColumn) return;
+
+    startColumn.classList.add("unit-program-date-anchor");
+    const dateLabel = startColumn.querySelector(".form-label");
+    if (dateLabel) dateLabel.textContent = "Tarikh Mula - Tarikh Tamat";
+    endInput.remove();
+    startColumn.append(picker);
+    picker.append(startInput, endInput, rangeButton);
+    dialog.append(menu);
+    unitProgramDatePickerMenus.set(picker, menu);
+    unitProgramDateMenuPickers.set(menu, picker);
+    if (endColumn !== startColumn) endColumn.remove();
+
+    const modalBody = dialog.querySelector(".bpa-create-dialog__body");
+    if (modalBody && modalBody.dataset.unitProgramDateScrollReady !== "true") {
+        modalBody.dataset.unitProgramDateScrollReady = "true";
+        modalBody.addEventListener("scroll", () => {
+            dialog.querySelectorAll(".unit-program-date-menu.show").forEach(openMenu => {
+                const owner = unitProgramDateMenuPickers.get(openMenu);
+                if (owner) positionUnitProgramDateMenu(owner);
+            });
+        }, { passive: true });
+    }
 
     const initialStart = startInput.value;
     const initialEnd = endInput.value;
@@ -3106,7 +3280,10 @@ function initializeUnitProgramDatePicker(form) {
 }
 
 function closeUnitProgramDatePicker(picker) {
-    picker.querySelector(".program-date-range-menu")?.classList.remove("show");
+    const menu = unitProgramDatePickerMenus.get(picker);
+    menu?.classList.remove("show");
+    menu?.removeAttribute("style");
+    picker.closest("dialog")?.classList.remove("unit-program-date-open");
     picker.closest("form")?.querySelectorAll(".unit-program-date-button")
         .forEach(button => button.setAttribute("aria-expanded", "false"));
 }
@@ -3114,23 +3291,29 @@ function closeUnitProgramDatePicker(picker) {
 document.addEventListener("click", event => {
     if (!(event.target instanceof Element)) return;
     const dateButton = event.target.closest(".unit-program-date-button");
+    const dateMenu = event.target.closest(".unit-program-date-menu");
     const picker = event.target.closest("[data-unit-program-date-picker]") ||
+        unitProgramDateMenuPickers.get(dateMenu) ||
         (dateButton ? dateButton.closest("form")?.querySelector("[data-unit-program-date-picker]") : null);
     if (!picker) {
-        document.querySelectorAll("[data-unit-program-date-picker] .program-date-range-menu.show")
-            .forEach(menu => closeUnitProgramDatePicker(menu.closest("[data-unit-program-date-picker]")));
+        document.querySelectorAll(".unit-program-date-menu.show").forEach(menu => {
+            const owner = unitProgramDateMenuPickers.get(menu);
+            if (owner) closeUnitProgramDatePicker(owner);
+        });
         return;
     }
 
     const state = programDateRangeStates.get(picker);
-    const menu = picker.querySelector(".program-date-range-menu");
+    const menu = unitProgramDatePickerMenus.get(picker);
     if (!state || !menu) return;
 
     if (dateButton) {
         event.preventDefault();
         const opening = !menu.classList.contains("show");
-        document.querySelectorAll("[data-unit-program-date-picker] .program-date-range-menu.show")
-            .forEach(openMenu => closeUnitProgramDatePicker(openMenu.closest("[data-unit-program-date-picker]")));
+        document.querySelectorAll(".unit-program-date-menu.show").forEach(openMenu => {
+            const owner = unitProgramDateMenuPickers.get(openMenu);
+            if (owner) closeUnitProgramDatePicker(owner);
+        });
         if (opening) {
             const form = picker.closest("form");
             state.draftStart = form?.querySelector('[name="tarikh_mula"]')?.value || "";
@@ -3138,9 +3321,11 @@ document.addEventListener("click", event => {
             state.month = parseProgramDateKey(state.draftStart) || parseProgramDateKey(state.draftEnd) || new Date();
             state.month.setDate(1);
             menu.classList.add("show");
+            picker.closest("dialog")?.classList.add("unit-program-date-open");
             picker.closest("form")?.querySelectorAll(".unit-program-date-button")
                 .forEach(button => button.setAttribute("aria-expanded", "true"));
             renderProgramDateRange(picker);
+            positionUnitProgramDateMenu(picker);
         }
         return;
     }
