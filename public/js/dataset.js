@@ -765,6 +765,9 @@ function createParticipantDisplayColumns() {
         { header: "NAMA", sourceIndex: findSourceIndex("nama") },
         { header: "KAD PENGENALAN", sourceIndex: findSourceIndex("kadpengenalan") },
         { header: "KATEGORI", sourceIndex: findSourceIndex("kategori", "ketegori") },
+        { header: "ASNAF", sourceIndex: findSourceIndex("asnaf") },
+        { header: "JENIS BANTUAN", sourceIndex: findSourceIndex("jenisbantuan") },
+        { header: "TELEFON", sourceIndex: findSourceIndex("telefon") },
         { header: "PENDAPATAN AWAL/SEBELUM", sourceIndex: findSourceIndex("pendapatanawalsebelum") },
         { header: "PENDAPATAN SEMASA/SELEPAS", sourceIndex: findSourceIndex("pendapatansemasaselepas") },
         { header: "STATUS", sourceIndex: findSourceIndex("status") },
@@ -1446,6 +1449,15 @@ function applyFilters() {
 
         return rowMatchesChartFilter(row);
     });
+
+    if (currentSortColumn !== null) {
+        const sortColumn = tableColumns[currentSortColumn];
+        if (sortColumn) {
+            filteredRows.sort((a, b) =>
+                compareDatasetRows(a, b, sortColumn, currentSortDirection)
+            );
+        }
+    }
 
     const totalPages =
         Math.max(
@@ -3748,8 +3760,7 @@ function clearSelectedCells() {
 function sortDataset(columnIndex) {
     if (deleteMode) return;
 
-    const column = getTableColumns()[columnIndex];
-    if (!column) return;
+    if (!getTableColumns()[columnIndex]) return;
 
     if (currentSortColumn === columnIndex) {
         currentSortDirection =
@@ -3761,57 +3772,35 @@ function sortDataset(columnIndex) {
         currentSortDirection = "asc";
     }
 
-    const direction = currentSortDirection;
-
-    rows.sort((a, b) => {
-        const valueA =
-            getTableColumnValue(a, column).trim();
-
-        const valueB =
-            getTableColumnValue(b, column).trim();
-
-        const numberA =
-            Number(valueA.replace(/,/g, ""));
-
-        const numberB =
-            Number(valueB.replace(/,/g, ""));
-
-        let comparison;
-
-        if (
-            valueA !== "" &&
-            valueB !== "" &&
-            !isNaN(numberA) &&
-            !isNaN(numberB)
-        ) {
-            comparison = numberA - numberB;
-        } else {
-            comparison =
-                valueA.localeCompare(
-                    valueB,
-                    undefined,
-                    {
-                        numeric: true,
-                        sensitivity: "base"
-                    }
-                );
-        }
-
-        return direction === "asc"
-            ? comparison
-            : -comparison;
-    });
-
     selectedCell = null;
     selectionAnchor = null;
     selectionRange = null;
     selectedRows.clear();
 
-    applyFilters();
     currentPage = 1;
+    applyFilters();
 
     renderTable();
     updateDeleteButton();
+}
+
+function compareDatasetRows(a, b, column, direction) {
+    const valueA = getTableColumnValue(a, column).trim();
+    const valueB = getTableColumnValue(b, column).trim();
+    const numberA = Number(valueA.replace(/,/g, ""));
+    const numberB = Number(valueB.replace(/,/g, ""));
+
+    let comparison;
+    if (valueA !== "" && valueB !== "" && !isNaN(numberA) && !isNaN(numberB)) {
+        comparison = numberA - numberB;
+    } else {
+        comparison = valueA.localeCompare(valueB, undefined, {
+            numeric: true,
+            sensitivity: "base"
+        });
+    }
+
+    return direction === "asc" ? comparison : -comparison;
 }
 
 function setColumnWidth(columnIndex, width) {

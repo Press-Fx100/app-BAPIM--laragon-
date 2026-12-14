@@ -107,6 +107,7 @@
         let dragOffset = 0;
         track.addEventListener("pointerdown", event => {
             if (event.button !== 0 || track.style.display === "none") return;
+            window.cancelAppScrollAnimation?.(record.element);
             const rect = thumb.getBoundingClientRect();
             const isVertical = axis === "vertical";
             const pointer = isVertical ? event.clientY : event.clientX;

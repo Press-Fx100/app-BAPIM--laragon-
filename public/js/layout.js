@@ -178,6 +178,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             let scrollStart = 0;
             thumb.addEventListener("pointerdown", event => {
                 if (event.button !== 0) return;
+                window.cancelAppScrollAnimation?.(target);
                 event.preventDefault();
                 pointerStart = axis === "vertical" ? event.clientY : event.clientX;
                 scrollStart = axis === "vertical" ? target.scrollTop : target.scrollLeft;

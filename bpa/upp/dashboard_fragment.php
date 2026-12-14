@@ -151,7 +151,6 @@ foreach ($skuStatement->fetchAll(PDO::FETCH_ASSOC) as $sku) {
     ];
 }
 
-$escape = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 $formatDate = static fn($value): string => $value ? date('d/m/Y', strtotime((string)$value)) : '-';
 $formatNumber = static function ($value): string {
     $number = (float)$value;
@@ -159,189 +158,94 @@ $formatNumber = static function ($value): string {
         ? (string)(int)round($number)
         : rtrim(rtrim(number_format($number, 2, '.', ''), '0'), '.');
 };
-$statusBadge = static function ($status) use ($escape): string {
-    $status = (string)$status;
-    $class = [
-        'draft' => 'secondary',
-        'aktif' => 'primary',
-        'selesai' => 'success',
-        'batal' => 'danger',
-    ][$status] ?? 'secondary';
-    return '<span class="badge status-badge bg-' . $class . ' text-uppercase">'
-        . $escape($status) . '</span>';
-};
-?>
-<section class="upp-dashboard-program-content" data-dashboard-unit="UPP" data-dashboard-year="<?= $uppDashboardYear ?>">
-  <div class="row g-3 mb-3">
-    <div class="col-md-3">
-      <div class="card shadow-sm border-0 card-kpi">
-        <div class="card-body">
-          <div class="small-muted">Jumlah Program (<?= $uppDashboardYear ?>)</div>
-          <div class="kpi-number"><?= (int)($programTotals['total'] ?? 0) ?></div>
-          <div class="small-muted">Selesai: <span class="kpi-sub-number"><?= (int)($programTotals['selesai'] ?? 0) ?></span> | Aktif: <span class="kpi-sub-number"><?= (int)($programTotals['aktif'] ?? 0) ?></span></div>
-        </div>
-      </div>
-    </div>
-    <div class="col-md-3">
-      <div class="card shadow-sm border-0 card-kpi">
-        <div class="card-body">
-          <div class="small-muted">Jumlah Peserta</div>
-          <div class="kpi-number"><?= number_format((int)($programTotals['total_peserta'] ?? 0)) ?></div>
-          <div class="small-muted">Berdasarkan bilangan peserta program</div>
-        </div>
-      </div>
-    </div>
-    <div class="col-md-3">
-      <div class="card shadow-sm border-0 card-kpi">
-        <div class="card-body">
-          <div class="small-muted">Total Belanja Bajet (RM)</div>
-          <div class="kpi-number"><?= number_format($totalSpending, 2) ?></div>
-          <div class="small-muted">Dana Wakalah: RM <span class="kpi-sub-number"><?= number_format($totalWakalah, 2) ?></span></div>
-        </div>
-      </div>
-    </div>
-    <div class="col-md-3">
-      <div class="card shadow-sm border-0 card-kpi">
-        <div class="card-body">
-          <div class="small-muted">Total Peruntukan Bajet (RM)</div>
-          <div class="kpi-number"><?= number_format($totalBudget, 2) ?></div>
-          <div class="small-muted">% Guna Bajet: <?= number_format($budgetUsage, 1) ?>%</div>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div class="row g-3 mb-3">
-    <div class="col-md-6">
-      <div class="card shadow-sm border-0 card-kpi">
-        <div class="card-body">
-          <div class="small-muted">Total Baki Bajet (RM)</div>
-          <div class="kpi-number"><?= number_format($totalBalance, 2) ?></div>
-          <div class="small-muted">Tidak ditolak Dana Wakalah</div>
-        </div>
-      </div>
-    </div>
-    <div class="col-md-6">
-      <div class="card shadow-sm border-0 card-kpi">
-        <div class="card-body">
-          <div class="small-muted">Dana Wakalah Unit (RM)</div>
-          <div class="kpi-number"><?= number_format($totalWakalah, 2) ?></div>
-          <div class="small-muted">Tidak ditolak dalam baki bajet</div>
-        </div>
-      </div>
-    </div>
-  </div>
+$unitProgramDashboard = [
+    'unit' => 'UPP',
+    'year' => (int)$uppDashboardYear,
+    'kpis' => [
+        [
+            'label' => 'Jumlah Program (' . $uppDashboardYear . ')',
+            'value' => (int)($programTotals['total'] ?? 0),
+            'descriptionParts' => [
+                ['text' => 'Selesai: '],
+                ['value' => (int)($programTotals['selesai'] ?? 0)],
+                ['text' => ' | Aktif: '],
+                ['value' => (int)($programTotals['aktif'] ?? 0)],
+            ],
+        ],
+        [
+            'label' => 'Jumlah Peserta',
+            'value' => number_format((int)($programTotals['total_peserta'] ?? 0)),
+            'descriptionParts' => [['text' => 'Berdasarkan Bilangan Peserta']],
+        ],
+        [
+            'label' => 'Total Belanja Bajet (RM)',
+            'value' => number_format($totalSpending, 2),
+            'descriptionParts' => [
+                ['text' => 'Dana Wakalah: RM '],
+                ['value' => number_format($totalWakalah, 2)],
+            ],
+        ],
+        [
+            'label' => 'Total Peruntukan Bajet (RM)',
+            'value' => number_format($totalBudget, 2),
+            'descriptionParts' => [
+                ['text' => '% Guna Bajet: '],
+                ['value' => number_format($budgetUsage, 1), 'suffix' => '%'],
+            ],
+        ],
+        [
+            'label' => 'Total Baki Bajet (RM)',
+            'value' => number_format($totalBalance, 2),
+            'descriptionParts' => [['text' => 'Tidak ditolak Dana Wakalah']],
+        ],
+        [
+            'label' => 'Dana Wakalah Unit (RM)',
+            'value' => number_format($totalWakalah, 2),
+            'descriptionParts' => [['text' => 'Tidak ditolak dalam baki bajet']],
+        ],
+    ],
+    'skuEmptyMessage' => 'Tiada SKU UPP untuk tahun ini.',
+    'skuRows' => array_map(static function (array $progress) use ($formatNumber): array {
+        $sku = $progress['sku'];
+        $targetUnit = (string)($sku['sasaran_unit'] ?? '');
+        $currentText = $sku['jenis_sasaran'] === 'PERATUS_BAJET'
+            ? 'Belanja: RM ' . number_format((float)$progress['current'], 2)
+            : $formatNumber($progress['current']) . ' ' . ($targetUnit !== '' ? $targetUnit : 'unit');
 
-  <div class="card shadow-sm border-0 mb-3">
-    <div class="card-body">
-      <div class="bpa-unit-card-header">
-        <h5>Progress SKU UPP (<?= $uppDashboardYear ?>)</h5>
-        <span>Sasaran dan pencapaian SKU bagi tahun dipilih.</span>
-      </div>
-      <?php if (!$skuProgress): ?>
-        <div class="text-muted">Tiada SKU UPP untuk tahun ini.</div>
-      <?php else: ?>
-        <div class="table-responsive">
-          <table class="table table-bordered mb-0">
-            <thead>
-              <tr>
-                <th style="width:60px;">BIL</th>
-                <th>AKTIVITI</th>
-                <th style="width:180px;">SASARAN</th>
-                <th style="width:220px;">SEMASA</th>
-                <th style="width:140px;">PENCAPAIAN</th>
-              </tr>
-            </thead>
-            <tbody>
-              <?php foreach ($skuProgress as $progress):
-                  $sku = $progress['sku'];
-                  $targetUnit = (string)($sku['sasaran_unit'] ?? '');
-                  $targetText = $formatNumber($sku['sasaran_nilai']) . ' ' . $targetUnit;
-                  $currentText = $sku['jenis_sasaran'] === 'PERATUS_BAJET'
-                      ? 'Belanja: RM ' . number_format($progress['current'], 2)
-                      : $formatNumber($progress['current']) . ' ' . ($targetUnit !== '' ? $targetUnit : 'unit');
-              ?>
-                <tr>
-                  <td class="text-center fw-bold"><?= (int)$sku['bil'] ?></td>
-                  <td><?= nl2br($escape($sku['nama_aktiviti'])) ?></td>
-                  <td class="text-center">
-                    <?= $escape($targetText) ?>
-                    <?php if ($sku['jenis_sasaran'] === 'PERATUS_BAJET' && !empty($sku['sasaran_rm'])): ?>
-                      <div class="small-muted">RM <?= number_format((float)$sku['sasaran_rm'], 2) ?></div>
-                    <?php endif; ?>
-                  </td>
-                  <td class="text-center"><?= $escape($currentText) ?></td>
-                  <td class="text-center<?= $progress['percent'] > 100 ? ' bpa-sku-achievement-over' : '' ?>"><?= number_format($progress['percent'], 1) ?>%</td>
-                </tr>
-              <?php endforeach; ?>
-            </tbody>
-          </table>
-        </div>
-      <?php endif; ?>
-    </div>
-  </div>
+        return [
+            'bil' => (int)$sku['bil'],
+            'activity' => (string)$sku['nama_aktiviti'],
+            'target' => $formatNumber($sku['sasaran_nilai']) . ' ' . $targetUnit,
+            'targetBudget' => $sku['jenis_sasaran'] === 'PERATUS_BAJET' && !empty($sku['sasaran_rm'])
+                ? number_format((float)$sku['sasaran_rm'], 2)
+                : null,
+            'current' => $currentText,
+            'percent' => number_format((float)$progress['percent'], 1),
+            'over' => round((float)$progress['percent'], 1) >= 100,
+        ];
+    }, $skuProgress),
+    'latestPrograms' => array_map(static function (array $program) use ($formatDate): array {
+        return [
+            'name' => (string)$program['nama_program'],
+            'id' => (int)$program['program_id'],
+            'startDate' => $formatDate($program['tarikh_mula']),
+            'endDate' => !empty($program['tarikh_tamat'])
+                ? $formatDate($program['tarikh_tamat'])
+                : null,
+            'status' => (string)$program['status'],
+            'participants' => (int)($program['bil_peserta'] ?? 0),
+        ];
+    }, $latestPrograms),
+    'upcomingPrograms' => array_map(static function (array $program) use ($formatDate): array {
+        return [
+            'name' => (string)$program['nama_program'],
+            'id' => (int)$program['program_id'],
+            'startDate' => $formatDate($program['tarikh_mula']),
+            'endDate' => null,
+            'status' => (string)$program['status'],
+            'participants' => (int)($program['bil_peserta'] ?? 0),
+        ];
+    }, $upcomingPrograms),
+];
 
-  <div class="row g-3">
-    <div class="col-lg-6">
-      <div class="card shadow-sm border-0 h-100">
-        <div class="card-body">
-          <div class="bpa-unit-card-header">
-            <h5>10 Program Terkini (<?= $uppDashboardYear ?>)</h5>
-            <span>Program terkini untuk tahun dipilih.</span>
-          </div>
-          <?php if (!$latestPrograms): ?>
-            <div class="text-muted">Tiada program untuk tahun ini.</div>
-          <?php else: ?>
-            <div class="table-responsive">
-              <table class="table table-bordered mb-0">
-                <thead>
-                  <tr><th>Program</th><th style="width:120px;">Tarikh</th><th style="width:95px;">Status</th><th style="width:90px;">Peserta</th></tr>
-                </thead>
-                <tbody>
-                  <?php foreach ($latestPrograms as $program): ?>
-                    <tr>
-                      <td><?= $escape($program['nama_program']) ?><div class="small-muted">ID: <?= (int)$program['program_id'] ?></div></td>
-                      <td class="text-center"><?= $formatDate($program['tarikh_mula']) ?><?php if (!empty($program['tarikh_tamat'])): ?><div class="small-muted">- <?= $formatDate($program['tarikh_tamat']) ?></div><?php endif; ?></td>
-                      <td class="text-center"><?= $statusBadge($program['status']) ?></td>
-                      <td class="text-center"><?= (int)($program['bil_peserta'] ?? 0) ?></td>
-                    </tr>
-                  <?php endforeach; ?>
-                </tbody>
-              </table>
-            </div>
-          <?php endif; ?>
-        </div>
-      </div>
-    </div>
-    <div class="col-lg-6">
-      <div class="card shadow-sm border-0 h-100">
-        <div class="card-body">
-          <div class="bpa-unit-card-header">
-            <h5>Program Akan Datang</h5>
-            <span>Program yang dijadualkan bermula dalam 30 hari akan datang.</span>
-          </div>
-          <?php if (!$upcomingPrograms): ?>
-            <div class="text-muted">Tiada program akan datang dalam 30 hari.</div>
-          <?php else: ?>
-            <div class="table-responsive">
-              <table class="table table-bordered mb-0">
-                <thead>
-                  <tr><th>Program</th><th style="width:120px;">Tarikh</th><th style="width:95px;">Status</th><th style="width:90px;">Peserta</th></tr>
-                </thead>
-                <tbody>
-                  <?php foreach ($upcomingPrograms as $program): ?>
-                    <tr>
-                      <td><?= $escape($program['nama_program']) ?><div class="small-muted">ID: <?= (int)$program['program_id'] ?></div></td>
-                      <td class="text-center"><?= $formatDate($program['tarikh_mula']) ?></td>
-                      <td class="text-center"><?= $statusBadge($program['status']) ?></td>
-                      <td class="text-center"><?= (int)($program['bil_peserta'] ?? 0) ?></td>
-                    </tr>
-                  <?php endforeach; ?>
-                </tbody>
-              </table>
-            </div>
-          <?php endif; ?>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
+require __DIR__ . '/../unit_program_dashboard_content.php';

@@ -56,6 +56,9 @@ let participantHeaderMapping = {
     name: "",
     identity: "",
     category: "",
+    asnaf: "",
+    jenisBantuan: "",
+    telefon: "",
     incomeBefore: "",
     incomeAfter: "",
     status: "",
@@ -66,6 +69,9 @@ let participantHeaderMappingContainer;
 let participantNameHeader;
 let participantIdentityHeader;
 let participantCategoryHeader;
+let participantAsnafHeader;
+let participantJenisBantuanHeader;
+let participantTelefonHeader;
 let participantIncomeBeforeHeader;
 let participantIncomeAfterHeader;
 let participantStatusHeader;
@@ -917,6 +923,9 @@ function renderParticipantHeaderMapping() {
         [participantNameHeader, "name", true],
         [participantIdentityHeader, "identity", true],
         [participantCategoryHeader, "category", true],
+        [participantAsnafHeader, "asnaf", true],
+        [participantJenisBantuanHeader, "jenisBantuan", true],
+        [participantTelefonHeader, "telefon", true],
         [participantIncomeBeforeHeader, "incomeBefore", true],
         [participantIncomeAfterHeader, "incomeAfter", true],
         [participantStatusHeader, "status", true],
@@ -928,6 +937,9 @@ function renderParticipantHeaderMapping() {
             name: "NAMA",
             identity: "KAD PENGENALAN",
             category: "KATEGORI",
+            asnaf: "ASNAF",
+            jenisBantuan: "JENIS BANTUAN",
+            telefon: "TELEFON",
             incomeBefore: "PENDAPATAN AWAL/SEBELUM",
             incomeAfter: "PENDAPATAN SEMASA/SELEPAS",
             status: "STATUS",
@@ -959,6 +971,9 @@ function renderParticipantHeaderMapping() {
     participantHeaderMapping.name = participantNameHeader.value;
     participantHeaderMapping.identity = participantIdentityHeader.value;
     participantHeaderMapping.category = participantCategoryHeader.value;
+    participantHeaderMapping.asnaf = participantAsnafHeader.value;
+    participantHeaderMapping.jenisBantuan = participantJenisBantuanHeader.value;
+    participantHeaderMapping.telefon = participantTelefonHeader.value;
     participantHeaderMapping.incomeBefore = participantIncomeBeforeHeader.value;
     participantHeaderMapping.incomeAfter = participantIncomeAfterHeader.value;
     participantHeaderMapping.status = participantStatusHeader.value;
@@ -971,9 +986,13 @@ function participantHeadersAreValid() {
         participantHeaderMapping.name,
         participantHeaderMapping.identity,
         participantHeaderMapping.category,
+        participantHeaderMapping.asnaf,
+        participantHeaderMapping.jenisBantuan,
+        participantHeaderMapping.telefon,
         participantHeaderMapping.incomeBefore,
         participantHeaderMapping.incomeAfter,
         participantHeaderMapping.status,
+        participantHeaderMapping.notes,
         participantHeaderMapping.program
     ].filter(Boolean);
 
@@ -1296,6 +1315,9 @@ function buildParticipantRows(previewOnly = false) {
         name,
         identity,
         category,
+        asnaf,
+        jenisBantuan,
+        telefon,
         incomeBefore,
         incomeAfter,
         status,
@@ -1314,6 +1336,9 @@ function buildParticipantRows(previewOnly = false) {
                 name: String(name ?? "").trim(),
                 identity: cleanIdentity,
                 category: String(category ?? "").trim(),
+                asnaf: String(asnaf ?? "").trim(),
+                jenisBantuan: String(jenisBantuan ?? "").trim(),
+                telefon: String(telefon ?? "").trim(),
                 incomeBefore: String(incomeBefore ?? "").trim(),
                 incomeAfter: String(incomeAfter ?? "").trim(),
                 status: String(status ?? "").trim(),
@@ -1329,6 +1354,11 @@ function buildParticipantRows(previewOnly = false) {
 
         if (!record.name && cleanName) record.name = cleanName;
         if (!record.category && cleanCategory) record.category = cleanCategory;
+        if (!record.asnaf && asnaf) record.asnaf = String(asnaf).trim();
+        if (!record.jenisBantuan && jenisBantuan) {
+            record.jenisBantuan = String(jenisBantuan).trim();
+        }
+        if (!record.telefon && telefon) record.telefon = String(telefon).trim();
         if (!record.incomeBefore && incomeBefore) {
             record.incomeBefore = String(incomeBefore).trim();
         }
@@ -1405,6 +1435,15 @@ function buildParticipantRows(previewOnly = false) {
         const categoryIndex = participantHeaderMapping.category
             ? sheet.headers.indexOf(participantHeaderMapping.category)
             : -1;
+        const asnafIndex = participantHeaderMapping.asnaf
+            ? sheet.headers.indexOf(participantHeaderMapping.asnaf)
+            : -1;
+        const jenisBantuanIndex = participantHeaderMapping.jenisBantuan
+            ? sheet.headers.indexOf(participantHeaderMapping.jenisBantuan)
+            : -1;
+        const telefonIndex = participantHeaderMapping.telefon
+            ? sheet.headers.indexOf(participantHeaderMapping.telefon)
+            : -1;
         const incomeBeforeIndex = participantHeaderMapping.incomeBefore
             ? sheet.headers.indexOf(participantHeaderMapping.incomeBefore)
             : -1;
@@ -1431,6 +1470,9 @@ function buildParticipantRows(previewOnly = false) {
                 row[nameIndex],
                 participantIdentityText(row[identityIndex]),
                 categoryIndex >= 0 ? row[categoryIndex] : "",
+                asnafIndex >= 0 ? row[asnafIndex] : "",
+                jenisBantuanIndex >= 0 ? row[jenisBantuanIndex] : "",
+                telefonIndex >= 0 ? row[telefonIndex] : "",
                 incomeBeforeIndex >= 0 ? row[incomeBeforeIndex] : "",
                 incomeAfterIndex >= 0 ? row[incomeAfterIndex] : "",
                 statusIndex >= 0 ? row[statusIndex] : "",
@@ -1445,6 +1487,9 @@ function buildParticipantRows(previewOnly = false) {
             "NAMA",
             "KAD PENGENALAN",
             "KATEGORI",
+            "ASNAF",
+            "JENIS BANTUAN",
+            "TELEFON",
             "PENDAPATAN AWAL/SEBELUM",
             "PENDAPATAN SEMASA/SELEPAS",
             "STATUS",
@@ -1455,6 +1500,9 @@ function buildParticipantRows(previewOnly = false) {
             record.name,
             record.identity,
             record.category,
+            record.asnaf,
+            record.jenisBantuan,
+            record.telefon,
             record.incomeBefore,
             record.incomeAfter,
             record.status,
@@ -1695,6 +1743,9 @@ function resetUpload(resetSelections = false) {
         name: "",
         identity: "",
         category: "",
+        asnaf: "",
+        jenisBantuan: "",
+        telefon: "",
         incomeBefore: "",
         incomeAfter: "",
         status: "",
@@ -1785,6 +1836,9 @@ function initializeUploadController() {
     participantNameHeader = document.getElementById("participantNameHeader");
     participantIdentityHeader = document.getElementById("participantIdentityHeader");
     participantCategoryHeader = document.getElementById("participantCategoryHeader");
+    participantAsnafHeader = document.getElementById("participantAsnafHeader");
+    participantJenisBantuanHeader = document.getElementById("participantJenisBantuanHeader");
+    participantTelefonHeader = document.getElementById("participantTelefonHeader");
     participantIncomeBeforeHeader = document.getElementById("participantIncomeBeforeHeader");
     participantIncomeAfterHeader = document.getElementById("participantIncomeAfterHeader");
     participantStatusHeader = document.getElementById("participantStatusHeader");
@@ -1864,6 +1918,9 @@ function initializeUploadController() {
         participantNameHeader,
         participantIdentityHeader,
         participantCategoryHeader,
+        participantAsnafHeader,
+        participantJenisBantuanHeader,
+        participantTelefonHeader,
         participantIncomeBeforeHeader,
         participantIncomeAfterHeader,
         participantStatusHeader,
@@ -1874,6 +1931,9 @@ function initializeUploadController() {
             participantHeaderMapping.name = participantNameHeader.value;
             participantHeaderMapping.identity = participantIdentityHeader.value;
             participantHeaderMapping.category = participantCategoryHeader.value;
+            participantHeaderMapping.asnaf = participantAsnafHeader.value;
+            participantHeaderMapping.jenisBantuan = participantJenisBantuanHeader.value;
+            participantHeaderMapping.telefon = participantTelefonHeader.value;
             participantHeaderMapping.incomeBefore = participantIncomeBeforeHeader.value;
             participantHeaderMapping.incomeAfter = participantIncomeAfterHeader.value;
             participantHeaderMapping.status = participantStatusHeader.value;

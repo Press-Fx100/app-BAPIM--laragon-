@@ -1,11 +1,7 @@
 <?php
 require_once __DIR__ . '/../init.php';
 
-// === Guard login ===
-if (!isset($_SESSION['user'])) {
-    header("Location: /bpa/login.php");
-    exit;
-}
+require_login();
 
 $role   = $_SESSION['user']['role'] ?? 'staff';   // admin/editor/staff
 $unitId = $_SESSION['user']['unit_id'] ?? null;
@@ -53,10 +49,13 @@ $previousYears = array_filter($years, static fn(int $year): bool => $year < $cur
 $defaultYear = in_array($currentYear, $years, true)
     ? $currentYear
     : (max($previousYears) ?: $currentYear);
-$tahun = $requestedYear !== null && in_array($requestedYear, $years, true)
+$tahun = isset($_SERVER['HTTP_X_BPA_DASHBOARD_UNIT']) && $requestedYear !== null
     ? $requestedYear
     : $defaultYear;
-if (!$years) $years = [$tahun];
+if (!in_array($tahun, $years, true)) {
+    $years[] = $tahun;
+    rsort($years);
+}
 
 // ===== Helpers =====
 function fmtNumberNice($n){
@@ -331,6 +330,7 @@ if ($role === 'editor') {
     </div>
   </div>
 
+  <section class="bpa-unit-program-dashboard-content">
   <!-- KPI Cards -->
   <div class="row g-3 mb-3">
     <div class="col-md-3">
@@ -447,7 +447,7 @@ if ($role === 'editor') {
                   <?php endif; ?>
                 </td>
                 <td class="text-center"><?= $semasaTxt ?></td>
-                <td class="text-center<?= $pct > 100 ? ' bpa-sku-achievement-over' : '' ?>"><?= number_format($pct, 1) ?>%</td>
+                <td class="text-center<?= round($pct, 1) >= 100 ? ' bpa-sku-achievement-over' : '' ?>"><?= number_format($pct, 1) ?>%</td>
               </tr>
             <?php endforeach; ?>
             </tbody>
@@ -543,6 +543,7 @@ if ($role === 'editor') {
       </div>
     </div>
 
+    </section>
   </div>
 
 </div>

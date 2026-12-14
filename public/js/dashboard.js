@@ -17,8 +17,10 @@ let participantUnitDefaultInitialized = false;
 let participantYearDefaultInitialized = false;
 let dashboardMode = "recipients";
 let recipientRows = [];
+let recipientRowsLoaded = false;
 let participantRows = [];
 let dashboardRowsLoaded = false;
+let participantRowsLoaded = false;
 let participantProgramDrilldown = null;
 let participantRowsVersion = 0;
 let participantChartEntriesCacheKey = "";
@@ -28,6 +30,9 @@ let barChartViewKey = null;
 let lineChart = null;
 let barChart = null;
 let pieChart = null;
+let uppRecipientPieChart = null;
+let uppRecipientBarChart = null;
+let uppRecipientChartLoadPromise = null;
 let pieChartExitInProgress = false;
 let pieChartExitVersion = 0;
 let barChartEntranceTimeout = null;
@@ -44,6 +49,7 @@ let currentDate;
 let currentTime;
 let dashboardLegendList;
 let dashboardLegendSignature = null;
+let dashboardLegendEntryPending = false;
 let clockInterval = null;
 let statsSection;
 let tableSearch;
@@ -91,7 +97,9 @@ const chartPalette = [
     "#7DD3FC"
 ];
 
-function shouldReduceDashboardMotion() {
+function shouldReduceDashboardMotion(isUnitDashboardChart = false) {
+    if (isUnitDashboardChart) return false;
+
     const isUppDashboard = Boolean(
         document.querySelector(".bpa-shell-page.dashboard-page")
     );
@@ -218,7 +226,12 @@ const dashboardChartTooltipPlugin = {
     }
 };
 
-async function initializeDashboard(animateCharts = false, resetToDefault = false) {
+async function initializeDashboard(
+    animateCharts = false,
+    resetToDefault = false,
+    skipChartUpdate = false,
+    { initialMode, participantOnly = false } = {}
+) {
     if (resetToDefault) {
         dashboardMode = "recipients";
         selectedPIC = "";
@@ -229,6 +242,9 @@ async function initializeDashboard(animateCharts = false, resetToDefault = false
         participantYearDefaultInitialized = false;
         participantProgramDrilldown = null;
         currentPage = 1;
+    }
+    if (initialMode === "participants" || initialMode === "recipients") {
+        dashboardMode = initialMode;
     }
     participantProgramDrilldown = null;
     barChartViewKey = null;
@@ -253,6 +269,7 @@ async function initializeDashboard(animateCharts = false, resetToDefault = false
     currentTime = document.getElementById("currentTime");
     dashboardLegendList = document.getElementById("dashboardLegendList");
     dashboardLegendSignature = null;
+    dashboardLegendEntryPending = true;
     totalRecords = totalRecipients;
     statsSection = document.getElementById("statsSection");
     tableSearch = document.getElementById("tableSearch");
@@ -277,7 +294,7 @@ async function initializeDashboard(animateCharts = false, resetToDefault = false
             clearInterval(clockInterval);
             clockInterval = null;
         }
-        return;
+        return false;
     }
 
     if (animateCharts) {
@@ -315,6 +332,13 @@ async function initializeDashboard(animateCharts = false, resetToDefault = false
         });
         picSelect?.addEventListener("change", () => {
             selectedPIC = picSelect.value;
+            if (isUppStackedChartsEnabled()) {
+                animateUppModeControl(
+                    picSelect.closest(".bpa-upp-pic-action")
+                );
+                updateUppRecipientDashboardCharts(true);
+                return;
+            }
             applyFilters(true);
         });
         document.addEventListener("change", event => {
@@ -324,6 +348,11 @@ async function initializeDashboard(animateCharts = false, resetToDefault = false
                 selectedParticipantUnit = event.target.value;
                 populateParticipantYearOptions();
                 animateUnitChange = true;
+                if (isUppStackedChartsEnabled()) {
+                    animateUppModeControl(
+                        event.target.closest(".bpa-upp-unit-action")
+                    );
+                }
             } else if (event.target?.id === "participantYearSelect") {
                 selectedParticipantYear = event.target.value;
                 animateYearChange = true;
@@ -332,22 +361,174 @@ async function initializeDashboard(animateCharts = false, resetToDefault = false
             }
             participantProgramDrilldown = null;
             updateParticipantFilterStatCards(true, animateUnitChange, animateYearChange);
-            updateCharts(false, true);
+            if (animateYearChange) {
+                updateChartsForParticipantYearChange();
+            } else {
+                updateCharts(false, true);
+            }
             window.requestAnimationFrame(() => {
                 animateDashboardChartHeaders();
             });
         });
     }
 
-    setDashboardMode(dashboardMode, false);
+    const uppRoot = document.querySelector(".bpa-shell-page.dashboard-page");
+    if (uppRoot) {
+        uppRoot.dataset.uppDashboardInitialized = "true";
+    }
+    setDashboardMode(dashboardMode, false, false, !skipChartUpdate);
     arrangeDashboard();
-    document.querySelector(".dashboard-page")?.classList.add(
-        "dashboard-data-pending"
+    if (!document.querySelector(".bpa-shell-page.dashboard-page")) {
+        document.querySelector(".dashboard-page")?.classList.add(
+            "dashboard-data-pending"
+        );
+    }
+    const dataLoaded = await loadCombinedRecipientData(
+        animateCharts,
+        skipChartUpdate,
+        participantOnly
     );
-    await loadCombinedRecipientData(animateCharts);
+    if (dataLoaded) {
+        if (uppRoot) {
+            uppRoot.dataset.uppParticipantDataReady = "true";
+            if (!participantOnly) {
+                uppRoot.dataset.uppDashboardDataReady = "true";
+            }
+        }
+    }
+    return dataLoaded;
 }
 
 window.initializeDashboard = initializeDashboard;
+
+window.initializeUnitDashboardParticipantCharts = async (
+    container,
+    unit,
+    year,
+    preferredYear = "",
+    deferChartUpdate = false
+) => {
+    if (!(container instanceof Element)) {
+        throw new Error("Bahagian carta peserta unit tidak ditemui.");
+    }
+
+    if (!participantRowsLoaded) {
+        const response = await fetch("/api/peserta-program", { cache: "no-store" });
+        if (!response.ok) {
+            throw new Error("Gagal memuatkan data peserta program.");
+        }
+
+        const payload = await response.json();
+        if (!Array.isArray(payload.participants)) {
+            throw new Error("Data peserta program tidak sah.");
+        }
+
+        participantRows = mapParticipantDashboardRows(payload.participants);
+        participantRowsLoaded = true;
+        participantRowsVersion += 1;
+    }
+
+    const pieCanvas = container.querySelector("#pieChart");
+    const barCanvas = container.querySelector("#barChart");
+    if (!pieCanvas || !barCanvas || !window.Chart) {
+        throw new Error("Komponen carta peserta unit tidak lengkap.");
+    }
+
+    dashboardMode = "participants";
+    currentHeaders = ["NAMA", "KAD PENGENALAN", "KATEGORI", "JUMLAH PROGRAM", "PROGRAM", "UNIT"];
+    currentRows = participantRows;
+    selectedPIC = "";
+    selectedParticipantUnit = String(unit || "").trim().toUpperCase();
+    const availableYears = getUnitParticipantDashboardYears(selectedParticipantUnit);
+    const requestedYear = String(preferredYear || year || "");
+    const requestedYearNumber = Number(requestedYear);
+    selectedParticipantYear = /^\d{4}$/.test(requestedYear) &&
+        requestedYearNumber >= 2000 &&
+        requestedYearNumber <= 2100
+        ? requestedYear
+        : availableYears.find(value => Number(value) <= new Date().getFullYear())
+            || availableYears[0]
+            || "";
+    const hasParticipantData = getParticipantUnitFilteredRows().length > 0;
+    participantProgramDrilldown = null;
+    participantChartEntriesCacheKey = "";
+    barChartViewKey = null;
+    dashboardRowsLoaded = true;
+    updateUnitBarChartCountBadge(container.querySelector("#barChartTitle"));
+    dashboardLegendList = container.querySelector("#dashboardLegendList");
+    dashboardLegendSignature = null;
+    dashboardLegendEntryPending = true;
+    pieLegend = container.querySelector("#pieLegend");
+    barLegend = container.querySelector("#barLegend");
+    pieTotal = container.querySelector("#pieTotal");
+    pieChart = Chart.getChart(pieCanvas) || null;
+    barChart = Chart.getChart(barCanvas) || null;
+
+    const pieCenterLabel = container.querySelector("#pieCenterLabel");
+    if (pieCenterLabel) {
+        pieCenterLabel.textContent = "Penyertaan Program";
+    }
+    container.querySelector("#programChartBackButton")?.addEventListener("click", () => {
+        participantProgramDrilldown = null;
+        updateCharts(false, true);
+    });
+
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+    if (!hasParticipantData) {
+        pieChartExitVersion += 1;
+        pieChartExitInProgress = false;
+        finishDashboardBarChartEntrance(barCanvas);
+        barChart?.stop();
+        barChart?.destroy();
+        barChart = null;
+        barChartViewKey = null;
+        const pieWrapper = container.querySelector(".pie-wrapper");
+        const barWrapper = container.querySelector(".chart-wrapper");
+        if (pieWrapper) pieWrapper.style.display = "";
+        if (barWrapper) barWrapper.style.display = "";
+        if (pieLegend) pieLegend.style.display = "none";
+        if (barLegend) barLegend.style.display = "none";
+        dashboardLegendList?.replaceChildren();
+        updatePieTotal(0, false);
+        updatePieChart(false, true);
+    } else if (container.isConnected && !deferChartUpdate) {
+        updateCharts(false, true);
+    }
+
+    return {
+        availableYears,
+        selectedYear: selectedParticipantYear,
+        hasParticipantData
+    };
+};
+
+window.updateUnitDashboardParticipantYear = (unit, year) => {
+    const selectedUnit = String(unit || "").trim().toUpperCase();
+    const selectedYear = String(year || "");
+    const selectedYearNumber = Number(selectedYear);
+    const hasValidYear = /^\d{4}$/.test(selectedYear) &&
+        selectedYearNumber >= 2000 &&
+        selectedYearNumber <= 2100;
+    if (
+        dashboardMode !== "participants" ||
+        selectedParticipantUnit !== selectedUnit ||
+        !hasValidYear
+    ) {
+        throw new Error("Tahun peserta tidak tersedia untuk unit dashboard ini.");
+    }
+
+    selectedParticipantYear = selectedYear;
+    participantProgramDrilldown = null;
+    updateChartsForParticipantYearChange();
+    const chartsSection = document.querySelector(".bpa-unit-participant-charts");
+    const barCanvas = chartsSection?.querySelector("#barChart");
+    const barNoData = chartsSection?.querySelector("#barChartNoData");
+    const legendSection = chartsSection?.querySelector("#dashboardLegendSection");
+    const hasParticipantData = getParticipantUnitFilteredRows().length > 0;
+    if (barCanvas) barCanvas.hidden = !hasParticipantData;
+    if (barNoData) barNoData.hidden = hasParticipantData;
+    if (legendSection) legendSection.hidden = !hasParticipantData;
+};
 
 function updateDashboardClock() {
     if (!currentDate || !currentTime) {
@@ -406,7 +587,13 @@ function stopDashboardStatNumberJumble(element) {
     element.textContent = "—";
 }
 
-function animateDashboardStatNumber(element, value, duration = 450) {
+function animateDashboardStatNumber(
+    element,
+    value,
+    duration = 450,
+    isUnitDashboardChart = false,
+    preserveAriaLabel = false
+) {
     const target = String(value);
     const previousFrame = statNumberAnimationFrames.get(element);
     if (previousFrame !== undefined) {
@@ -415,7 +602,7 @@ function animateDashboardStatNumber(element, value, duration = 450) {
     }
     delete element.dataset.jumbleTick;
 
-    if (shouldReduceDashboardMotion()) {
+    if (shouldReduceDashboardMotion(isUnitDashboardChart)) {
         element.textContent = target;
         element.removeAttribute("aria-label");
         return;
@@ -442,19 +629,36 @@ function animateDashboardStatNumber(element, value, duration = 450) {
         } else {
             statNumberAnimationFrames.delete(element);
             element.textContent = target;
-            element.removeAttribute("aria-label");
+            if (!preserveAriaLabel) {
+                element.removeAttribute("aria-label");
+            }
         }
     };
 
     statNumberAnimationFrames.set(element, window.requestAnimationFrame(update));
 }
 
-function updatePieTotal(value) {
+function updatePieTotal(value, animate = true) {
     if (!pieTotal) {
         return;
     }
 
     const target = Number(value).toLocaleString();
+    if (window.bpaDashboardUnitEntryNumberTransition) {
+        animate = false;
+    }
+    if (!animate) {
+        const frame = statNumberAnimationFrames.get(pieTotal);
+        if (frame !== undefined) {
+            window.cancelAnimationFrame(frame);
+            statNumberAnimationFrames.delete(pieTotal);
+        }
+        pieTotal.dataset.jumbleTarget = target;
+        pieTotal.textContent = target;
+        pieTotal.removeAttribute("aria-label");
+        return;
+    }
+
     if (
         pieTotal.dataset.jumbleTarget === target &&
         statNumberAnimationFrames.has(pieTotal)
@@ -464,7 +668,10 @@ function updatePieTotal(value) {
 
     pieTotal.dataset.jumbleTarget = target;
     if (pieTotal.textContent.trim() === target) return;
-    animateDashboardStatNumber(pieTotal, target, 1900);
+    const isUnitDashboardChart = Boolean(
+        pieTotal.closest(".bpa-unit-participant-charts")
+    );
+    animateDashboardStatNumber(pieTotal, target, 1900, isUnitDashboardChart);
 }
 
 function updateParticipantFilterStatCards(animate = true, animateUnitChange = false, animateYearChange = false) {
@@ -652,7 +859,10 @@ function setupDashboardStatCards() {
 
 function animateUppModeHeaderAndControls(root) {
     const title = root.querySelector(".bpa-upp-dashboard-title");
-    const controls = [...(root.querySelectorAll(".bpa-upp-dashboard-actions > .bpa-admin-action") || [])]
+    const controls = [...root.querySelectorAll(
+        ".bpa-upp-dashboard-actions > .bpa-admin-action, " +
+        ".bpa-upp-participant-filters > .bpa-admin-action"
+    )]
         .filter(control => control.getClientRects().length > 0);
 
     const targets = [
@@ -664,30 +874,41 @@ function animateUppModeHeaderAndControls(root) {
         ])
     ];
     targets.forEach(([element, className, delay]) => {
-        element.classList.remove(className);
-        element.style.setProperty("--bpa-upp-mode-enter-delay", `${delay}ms`);
-        void element.offsetWidth;
-        element.classList.add(className);
-
-        let timeoutId;
-        const cleanup = () => {
-            element.classList.remove(className);
-            element.style.removeProperty("--bpa-upp-mode-enter-delay");
-            element.removeEventListener("animationend", finishAnimation);
-            window.clearTimeout(timeoutId);
-        };
-        const finishAnimation = event => {
-            if (event.target === element && event.animationName === "bpa-upp-fade-in-up") {
-                cleanup();
-            }
-        };
-
-        element.addEventListener("animationend", finishAnimation);
-        timeoutId = window.setTimeout(cleanup, delay + 700);
+        animateUppModeControl(element, delay, className);
     });
 }
 
-function setDashboardMode(mode, animateEntrance = true, animateParticipantStats = false) {
+function animateUppModeControl(element, delay = 0, className = "bpa-upp-mode-control-enter") {
+    if (!element || !element.getClientRects().length) return;
+
+    element.classList.remove(className);
+    element.style.setProperty("--bpa-upp-mode-enter-delay", `${delay}ms`);
+    void element.offsetWidth;
+    element.classList.add(className);
+
+    let timeoutId;
+    const cleanup = () => {
+        element.classList.remove(className);
+        element.style.removeProperty("--bpa-upp-mode-enter-delay");
+        element.removeEventListener("animationend", finishAnimation);
+        window.clearTimeout(timeoutId);
+    };
+    const finishAnimation = event => {
+        if (event.target === element && event.animationName === "bpa-upp-fade-in-up") {
+            cleanup();
+        }
+    };
+
+    element.addEventListener("animationend", finishAnimation);
+    timeoutId = window.setTimeout(cleanup, delay + 700);
+}
+
+function setDashboardMode(
+    mode,
+    animateEntrance = true,
+    animateParticipantStats = false,
+    updateChartsNow = true
+) {
     const previousMode = dashboardMode;
     if (previousMode !== mode) {
         participantProgramDrilldown = null;
@@ -710,7 +931,19 @@ function setDashboardMode(mode, animateEntrance = true, animateParticipantStats 
     const recordsDescription = document.getElementById("dashboardRecordsDescription");
     const picControl = document.querySelector(".pic-control");
     const unitControl = document.querySelector(".bpa-upp-unit-action");
-    const yearControl = document.querySelector(".bpa-upp-year-action");
+    const yearControl = document.getElementById("participantYearSelect")
+        ?.closest(".bpa-upp-year-action");
+    const programYearControl = document.querySelector(".bpa-upp-program-year-control");
+    const activeDashboardPage = document.querySelector(
+        ".bpa-unit-dashboard-page:not([hidden])"
+    )?.dataset.bpaUnitDashboardPage;
+    const uppStackedCharts = isUppStackedChartsEnabled();
+    const showingUppRecipients = Boolean(
+        uppStackedCharts &&
+        document.querySelector(
+            '.bpa-unit-dashboard-page--participants[data-upp-chart-view="penerima"]'
+        )
+    );
     const pieCenterLabel = document.getElementById("pieCenterLabel");
     const dashboardLegendTitle = document.getElementById("dashboardLegendTitle");
 
@@ -739,7 +972,9 @@ function setDashboardMode(mode, animateEntrance = true, animateParticipantStats 
 
     if (dashboardContentTitle) {
         dashboardContentTitle.textContent = isParticipants
-            ? "Peserta Program"
+            ? isUppStackedChartsEnabled()
+                ? "Carta Peserta & Penerima"
+                : "Peserta Program"
             : "Penerima Bantuan";
     }
     if (dashboardContentDescription) {
@@ -778,17 +1013,25 @@ function setDashboardMode(mode, animateEntrance = true, animateParticipantStats 
             : "Cari penerima bantuan...";
     }
     if (picControl) {
-        picControl.style.display = isParticipants ? "none" : "";
+        const showPicFilter = uppStackedCharts
+            ? showingUppRecipients
+            : !isParticipants;
+        picControl.style.display = showPicFilter ? "" : "none";
         const picAction = picControl.closest(".bpa-upp-pic-action");
         if (picAction) {
-            picAction.style.display = isParticipants ? "none" : "";
+            picAction.style.display = showPicFilter ? "" : "none";
         }
     }
     if (unitControl) {
-        unitControl.style.display = isParticipants ? "" : "none";
+        unitControl.style.display = isParticipants && !showingUppRecipients
+            ? ""
+            : "none";
     }
     if (yearControl) {
         yearControl.style.display = isParticipants ? "" : "none";
+    }
+    if (programYearControl) {
+        programYearControl.hidden = activeDashboardPage !== "program";
     }
     const unitSelect = document.getElementById("participantUnitSelect");
     if (unitSelect) {
@@ -832,7 +1075,7 @@ function setDashboardMode(mode, animateEntrance = true, animateParticipantStats 
             ? "Program dengan nama yang sama digabungkan. Pilih program untuk melihat pecahan mengikut tahun."
             : "Jumlah penerima bantuan dalam setiap kategori status.";
     }
-    if (previousMode !== mode) {
+    if (previousMode !== mode && !shouldSkipDashboardChartHeaderTransition()) {
         window.requestAnimationFrame(() => {
             animateDashboardChartHeaders();
         });
@@ -865,8 +1108,12 @@ function setDashboardMode(mode, animateEntrance = true, animateParticipantStats 
     filteredRows = [...currentRows];
     renderTable();
     renderAnalysis();
-    updateCharts(animateEntrance, true);
+    if (updateChartsNow) {
+        updateCharts(animateEntrance, true);
+    }
 }
+
+window.setDashboardMode = setDashboardMode;
 
 function getHeaders() {
     if (currentHeaders.length) {
@@ -1017,7 +1264,14 @@ function handleChartEntrySelection(entry, columnIndex) {
     }
 }
 
+function isUppStackedChartsEnabled() {
+    return Boolean(
+        document.querySelector(".bpa-shell-page.dashboard-page #uppRecipientChartsSection")
+    );
+}
+
 function populatePICFilter() {
+    picSelect = picSelect || document.getElementById("picSelect");
     if (!picSelect) {
         return;
     }
@@ -1032,14 +1286,12 @@ function populatePICFilter() {
 
     picSelect.appendChild(allOption);
 
+    const useUppRecipientRows = isUppStackedChartsEnabled();
     const headers = getHeaders();
-
-    const picIndex =
-        headers.findIndex(
-            header =>
-                String(header)
-                    .trim()
-                    .toLowerCase() === "pic"
+    const picIndex = useUppRecipientRows
+        ? 6
+        : headers.findIndex(
+            header => String(header).trim().toLowerCase() === "pic"
         );
 
     if (picIndex === -1) {
@@ -1050,7 +1302,8 @@ function populatePICFilter() {
     }
 
     const picValues = new Set();
-    currentRows.forEach(row => {
+    const rows = useUppRecipientRows ? recipientRows : currentRows;
+    rows.forEach(row => {
         const value =
             String(
                 row[picIndex] ?? ""
@@ -1540,19 +1793,43 @@ function renderPagination(totalPages) {
     );
 }
 
-async function loadCombinedRecipientData(animateCharts = false) {
-    try {
-        const recipientRequest = fetch("/api/penerima-bantuan", { cache: "no-store" });
-        const participantRequest = fetch("/api/peserta-program", { cache: "no-store" });
-        updateParticipantFilterStatCards(false);
-        const currentUserResponse = await fetch("/api/auth/me", { cache: "no-store" });
+function mapParticipantDashboardRows(participants) {
+    return participants.map(participant => [
+        participant.nama || "",
+        participant.kadPengenalan || "",
+        participant.ketegori || participant.kategori || "",
+        Number(participant.jumlahProgram) || 0,
+        Array.isArray(participant.programs)
+            ? participant.programs.join(", ")
+            : String(participant.programs || ""),
+        participant.unit || ""
+    ]);
+}
 
-        if (!currentUserResponse.ok) {
-            throw new Error("Gagal memuatkan maklumat pengguna dashboard.");
+async function loadCombinedRecipientData(
+    animateCharts = false,
+    skipChartUpdate = false,
+    participantOnly = false
+) {
+    try {
+        const recipientRequest = participantOnly
+            ? Promise.resolve(null)
+            : fetch("/api/penerima-bantuan", { cache: "no-store" });
+        const participantRequest = participantRowsLoaded
+            ? Promise.resolve(null)
+            : fetch("/api/peserta-program", { cache: "no-store" });
+        updateParticipantFilterStatCards(false);
+        if (participantOnly) {
+            currentUserUnit = "UPP";
+        } else {
+            const currentUserResponse = await fetch("/api/auth/me", { cache: "no-store" });
+            if (!currentUserResponse.ok) {
+                throw new Error("Gagal memuatkan maklumat pengguna dashboard.");
+            }
+            const currentUserPayload = await currentUserResponse.json();
+            currentUserUnit = String(currentUserPayload.unit ?? "").trim().toUpperCase();
         }
 
-        const currentUserPayload = await currentUserResponse.json();
-        currentUserUnit = String(currentUserPayload.unit ?? "").trim().toUpperCase();
         if (!participantUnitDefaultInitialized && currentUserUnit) {
             selectedParticipantUnit = currentUserUnit;
         }
@@ -1562,39 +1839,43 @@ async function loadCombinedRecipientData(animateCharts = false) {
             recipientRequest,
             participantRequest
         ]);
-        if (!recipientResponse.ok || !participantResponse.ok) {
+        if (
+            (recipientResponse && !recipientResponse.ok) ||
+            (participantResponse && !participantResponse.ok)
+        ) {
             throw new Error("Gagal memuatkan data dashboard.");
         }
 
-        const recipientPayload = await recipientResponse.json();
-        const participantPayload = await participantResponse.json();
-        const recipients = recipientPayload.recipients || [];
-        const participants = participantPayload.participants || [];
+        const recipientPayload = recipientResponse
+            ? await recipientResponse.json()
+            : null;
+        const participantPayload = participantResponse
+            ? await participantResponse.json()
+            : null;
+        const recipients = recipientPayload?.recipients || [];
+        const participants = participantPayload?.participants || [];
         const contactedRecipientTotal = recipients.filter(recipient =>
             String(recipient.status ?? "").trim()
         ).length;
         const uncontactedRecipientTotal = recipients.length - contactedRecipientTotal;
 
-        recipientRows = recipients.map(recipient => [
-            recipient.nama || "",
-            recipient.kadPengenalan || "",
-            recipient.telefon || "",
-            recipient.email || "",
-            recipient.status || "",
-            recipient.catatan || "",
-            recipient.pic || ""
-        ]);
-        participantRows = participants.map(participant => [
-            participant.nama || "",
-            participant.kadPengenalan || "",
-            participant.ketegori || participant.kategori || "",
-            Number(participant.jumlahProgram) || 0,
-            Array.isArray(participant.programs)
-                ? participant.programs.join(", ")
-                : String(participant.programs || ""),
-            participant.unit || ""
-        ]);
-        participantRowsVersion += 1;
+        if (recipientPayload) {
+            recipientRows = recipients.map(recipient => [
+                recipient.nama || "",
+                recipient.kadPengenalan || "",
+                recipient.telefon || "",
+                recipient.email || "",
+                recipient.status || "",
+                recipient.catatan || "",
+                recipient.pic || ""
+            ]);
+            recipientRowsLoaded = true;
+        }
+        if (participantPayload) {
+            participantRows = mapParticipantDashboardRows(participants);
+            participantRowsLoaded = true;
+            participantRowsVersion += 1;
+        }
         populateParticipantUnitOptions();
         populateParticipantYearOptions();
         dashboardRowsLoaded = true;
@@ -1631,7 +1912,9 @@ async function loadCombinedRecipientData(animateCharts = false) {
         document.querySelector(".dashboard-page")?.classList.remove(
             "dashboard-data-pending"
         );
-        setDashboardMode(dashboardMode, animateCharts, animateCharts);
+        setDashboardMode(dashboardMode, animateCharts, animateCharts, !skipChartUpdate);
+        updateUppRecipientDashboardCharts();
+        return true;
     } catch (error) {
         [
             totalRecipients,
@@ -1648,6 +1931,7 @@ async function loadCombinedRecipientData(animateCharts = false) {
             }
         );
         alert(error.message);
+        return false;
     }
 }
 
@@ -2086,6 +2370,25 @@ function getProgramYear(program) {
     return yearMatch?.[2] || "";
 }
 
+function getUnitParticipantDashboardYears(unit) {
+    const selectedUnit = String(unit || "").trim().toUpperCase();
+    const years = new Set();
+    participantRows.forEach(row => {
+        const rowUnits = String(row[5] ?? "")
+            .split(",")
+            .map(value => value.trim())
+            .filter(Boolean);
+        if (!rowUnits.includes(selectedUnit)) return;
+
+        String(row[4] ?? "")
+            .split(",")
+            .map(program => getProgramYear(program.trim()))
+            .filter(Boolean)
+            .forEach(year => years.add(year));
+    });
+    return [...years].sort((a, b) => Number(b) - Number(a));
+}
+
 function populateParticipantYearOptions() {
     const select = document.getElementById("participantYearSelect");
     if (!select) return;
@@ -2216,13 +2519,17 @@ function getProgramNameSimilarity(left, right) {
     return 1 - previousRow[second.length] / longestLength;
 }
 
-function getParticipantProgramChartEntries(columnIndex) {
+function getParticipantProgramChartEntries(columnIndex, includeAllGroups = false) {
+    const drilldownKey = !includeAllGroups
+        ? participantProgramDrilldown?.key || ""
+        : "";
     const cacheKey = [
         participantRowsVersion,
         columnIndex,
         selectedParticipantUnit,
         selectedParticipantYear,
-        participantProgramDrilldown?.key || ""
+        drilldownKey,
+        includeAllGroups ? "all-groups" : "current-view"
     ].join(":");
     if (cacheKey === participantChartEntriesCacheKey) {
         return participantChartEntriesCache;
@@ -2288,7 +2595,7 @@ function getParticipantProgramChartEntries(columnIndex) {
     });
 
     let entries;
-    if (participantProgramDrilldown) {
+    if (participantProgramDrilldown && !includeAllGroups) {
         const group = groups.get(participantProgramDrilldown.key);
         entries = !group ? [] : [...group.variants.values()]
             .map(variant => [
@@ -2314,11 +2621,11 @@ function getParticipantProgramChartEntries(columnIndex) {
     return entries;
 }
 
-function chartColors(labels) {
-    let modeColorCache = chartColorCache.get(dashboardMode);
+function chartColors(labels, mode = dashboardMode) {
+    let modeColorCache = chartColorCache.get(mode);
     if (!modeColorCache) {
         modeColorCache = new Map();
-        chartColorCache.set(dashboardMode, modeColorCache);
+        chartColorCache.set(mode, modeColorCache);
     }
 
     return labels.map(label => {
@@ -2412,7 +2719,8 @@ function renderCategoryLegend(
     container,
     entries,
     showPercentages,
-    onDashboardLegendSelect
+    onDashboardLegendSelect,
+    mode = dashboardMode
 ) {
     container.innerHTML =
         "";
@@ -2424,9 +2732,7 @@ function renderCategoryLegend(
             0
         );
 
-    const colors = chartColors(
-        entries.map(([label]) => label)
-    );
+    const colors = chartColors(entries.map(([label]) => label), mode);
 
     entries.forEach(
         ([label, count], index) => {
@@ -2482,8 +2788,363 @@ function renderCategoryLegend(
     }
 }
 
-function animateDashboardLegendContent() {
-    const items = dashboardLegendList ? [...dashboardLegendList.children] : [];
+function getUppRecipientStatusEntries() {
+    const counts = new Map();
+    const rows = selectedPIC
+        ? recipientRows.filter(row => String(row[6] ?? "").trim() === selectedPIC)
+        : recipientRows;
+
+    rows.forEach(row => {
+        String(row[4] ?? "")
+            .split(",")
+            .map(status => status.trim())
+            .filter(Boolean)
+            .forEach(status => {
+                counts.set(status, (counts.get(status) || 0) + 1);
+            });
+    });
+
+    return [...counts.entries()].sort(
+        (left, right) => right[1] - left[1] || left[0].localeCompare(right[0])
+    );
+}
+
+function openUppRecipientChartFilter(status) {
+    const params = new URLSearchParams({
+        status: normalizeFilterValue(status),
+        view: "recipients"
+    });
+    if (selectedPIC) params.set("pic", selectedPIC);
+    window.dispatchEvent(new CustomEvent("app:navigate", {
+        detail: { url: `/penerima-peserta?${params.toString()}` }
+    }));
+}
+
+function renderUppRecipientDashboardLegend(entries) {
+    const list = document.getElementById("uppRecipientDashboardLegendList");
+    if (!list) return;
+
+    const total = entries.reduce((sum, [, count]) => sum + count, 0);
+    const colors = chartColors(entries.map(([label]) => label), "recipients");
+    list.replaceChildren(...entries.map(([label, count], index) => {
+        const listItem = document.createElement("div");
+        listItem.setAttribute("role", "listitem");
+
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "legend-item dashboard-legend-item";
+        item.setAttribute("aria-label", `${label}: ${count.toLocaleString()} penerima`);
+        item.addEventListener("click", () => openUppRecipientChartFilter(label));
+
+        const dot = document.createElement("span");
+        dot.className = "legend-dot";
+        dot.style.backgroundColor = colors[index];
+
+        const text = document.createElement("span");
+        text.textContent = label;
+
+        const value = document.createElement("span");
+        value.className = "legend-count";
+        value.textContent = `${total ? (count / total * 100).toFixed(1) : "0.0"}% (${count.toLocaleString()})`;
+
+        item.append(dot, text, value);
+        listItem.appendChild(item);
+        return listItem;
+    }));
+    animateDashboardLegendItems(list);
+}
+
+function getUppRecipientChart(canvas, chart) {
+    const registeredChart = Chart.getChart(canvas);
+    if (registeredChart) return registeredChart;
+
+    if (chart && chart.canvas !== canvas) {
+        if (Chart.getChart(chart.canvas) === chart) {
+            chart.destroy();
+        }
+        return null;
+    }
+
+    return canvas.isConnected ? chart : null;
+}
+
+function updateUppRecipientDashboardCharts(animate = false) {
+    if (!recipientRowsLoaded || !isUppStackedChartsEnabled()) return;
+
+    const section = document.getElementById("uppRecipientChartsSection");
+    const participantPage = section?.closest('[data-bpa-unit-dashboard-page="peserta"]');
+    if (!section || participantPage?.hidden) return;
+
+    const filteredRows = selectedPIC
+        ? recipientRows.filter(row => String(row[6] ?? "").trim() === selectedPIC)
+        : recipientRows;
+    const countBadge = document.getElementById("uppRecipientCountBadge");
+    if (countBadge) {
+        const count = filteredRows.length.toLocaleString();
+        const badgeValue = `${count} penerima`;
+        if (animate) {
+            animateDashboardStatNumber(countBadge, badgeValue, 1900, true, true);
+        } else {
+            const frame = statNumberAnimationFrames.get(countBadge);
+            if (frame !== undefined) {
+                window.cancelAnimationFrame(frame);
+                statNumberAnimationFrames.delete(countBadge);
+            }
+            countBadge.textContent = badgeValue;
+        }
+        countBadge.setAttribute("aria-label", `Jumlah penerima: ${count}`);
+    }
+
+    if (participantPage.dataset.uppChartView === "penerima") {
+        const entries = getUppRecipientStatusEntries();
+        renderUppRecipientDashboardLegend(entries);
+        updateUppDashboardChartView("penerima");
+        return;
+    }
+    if (section.hidden) return;
+
+    const pieCanvas = document.getElementById("uppRecipientPieChart");
+    const barCanvas = document.getElementById("uppRecipientBarChart");
+    const pieLegendElement = document.getElementById("uppRecipientPieLegend");
+    const barLegendElement = document.getElementById("uppRecipientBarLegend");
+    if (
+        !pieCanvas?.isConnected ||
+        !barCanvas?.isConnected ||
+        !pieLegendElement ||
+        !barLegendElement ||
+        !window.Chart
+    ) {
+        throw new Error("Komponen carta penerima UPP tidak lengkap.");
+    }
+
+    const entries = getUppRecipientStatusEntries();
+    const labels = entries.map(([label]) => label);
+    const values = entries.map(([, count]) => count);
+    const colors = chartColors(labels, "recipients");
+    const total = values.reduce((sum, value) => sum + value, 0);
+    const pieTotal = document.getElementById("uppRecipientPieTotal");
+    const pieTotalValue = total.toLocaleString();
+    if (pieTotal) {
+        if (animate && pieTotal.textContent.trim() !== pieTotalValue) {
+            animateDashboardStatNumber(pieTotal, pieTotalValue, 1900);
+        } else {
+            pieTotal.textContent = pieTotalValue;
+        }
+    }
+
+    const pieChartClick = (event, elements) => {
+        const status = entries[elements[0]?.index]?.[0];
+        if (status) openUppRecipientChartFilter(status);
+    };
+    const pieChartTooltip = context => {
+        const percentage = total ? (context.parsed / total * 100).toFixed(1) : "0.0";
+        return `Peratusan: ${percentage}% (${context.parsed.toLocaleString()})`;
+    };
+    uppRecipientPieChart = getUppRecipientChart(pieCanvas, uppRecipientPieChart);
+    if (uppRecipientPieChart) {
+        uppRecipientPieChart.options.onClick = pieChartClick;
+        uppRecipientPieChart.options.animation = {
+            ...uppRecipientPieChart.options.animation,
+            duration: 1100,
+            animateRotate: true,
+            animateScale: false,
+            easing: "easeOutQuart"
+        };
+        uppRecipientPieChart.options.plugins.tooltip.callbacks.label = pieChartTooltip;
+        uppRecipientPieChart.data.labels = labels;
+        uppRecipientPieChart.data.datasets[0].data = values;
+        uppRecipientPieChart.data.datasets[0].backgroundColor = colors;
+        uppRecipientPieChart.update();
+    } else {
+        uppRecipientPieChart = new Chart(pieCanvas, {
+            type: "doughnut",
+            data: {
+                labels,
+                datasets: [{
+                    data: values,
+                    backgroundColor: colors,
+                    borderWidth: 3,
+                    clip: false,
+                    hoverOffset: 12
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                layout: { padding: 14 },
+                cutout: "64%",
+                onClick: pieChartClick,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: pieChartTooltip } }
+                },
+                animation: {
+                    duration: 1100,
+                    animateRotate: true,
+                    animateScale: false,
+                    easing: "easeOutQuart"
+                },
+                transitions: {
+                    attach: { animation: { duration: 0 } },
+                    resize: { animation: { duration: 0 } }
+                }
+            }
+        });
+    }
+
+    const barChartClick = (event, elements) => {
+        const status = entries[elements[0]?.index]?.[0];
+        if (status) openUppRecipientChartFilter(status);
+    };
+    uppRecipientBarChart = getUppRecipientChart(barCanvas, uppRecipientBarChart);
+    if (uppRecipientBarChart) {
+        uppRecipientBarChart.options.onClick = barChartClick;
+        uppRecipientBarChart.options.animation = {
+            ...uppRecipientBarChart.options.animation,
+            duration: 1300,
+            easing: "easeOutCubic"
+        };
+        uppRecipientBarChart.data.labels = labels;
+        uppRecipientBarChart.data.datasets[0].data = values;
+        uppRecipientBarChart.data.datasets[0].backgroundColor = colors;
+        uppRecipientBarChart.update();
+    } else {
+        uppRecipientBarChart = new Chart(barCanvas, {
+            type: "bar",
+            data: {
+                labels,
+                datasets: [{
+                    label: "Kuantiti",
+                    data: values,
+                    backgroundColor: colors,
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                onClick: barChartClick,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: context => `Bilangan: ${context.parsed.y.toLocaleString()}`
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { display: false },
+                        ticks: { display: !shouldHideBarXAxisLabels(labels, barCanvas) }
+                    },
+                    y: { beginAtZero: true, ticks: { precision: 0 } }
+                },
+                animation: { duration: 1300, easing: "easeOutCubic" },
+                transitions: {
+                    attach: { animation: { duration: 0 } },
+                    resize: { animation: { duration: 0 } }
+                },
+                animations: {
+                    y: {
+                        from: context => context.chart.scales.y.getPixelForValue(0)
+                    }
+                }
+            }
+        });
+    }
+
+    renderCategoryLegend(pieLegendElement, entries, true, undefined, "recipients");
+    renderCategoryLegend(barLegendElement, entries, false, undefined, "recipients");
+    renderUppRecipientDashboardLegend(entries);
+}
+
+function loadUppRecipientDashboardCharts() {
+    const section = document.getElementById("uppRecipientChartsSection");
+    const participantPage = section?.closest('[data-bpa-unit-dashboard-page="peserta"]');
+    if (!section || !participantPage || participantPage.hidden) {
+        return Promise.resolve(false);
+    }
+
+    const loading = document.getElementById("uppRecipientChartsLoading");
+    const chartSection = document.getElementById("uppRecipientChartsSection");
+    const legendSection = document.getElementById("uppRecipientLegendSection");
+    const errorMessage = document.getElementById("uppRecipientChartsError");
+    const renderCharts = () => {
+        const showingRecipientCharts = participantPage?.dataset.uppChartView === "penerima";
+        loading.hidden = true;
+        errorMessage.hidden = true;
+        chartSection.classList.remove("bpa-upp-recipient-charts-pending");
+        chartSection.hidden = true;
+        legendSection.hidden = !showingRecipientCharts;
+        populatePICFilter();
+        if (showingRecipientCharts) {
+            updateUppRecipientDashboardCharts(true);
+        }
+    };
+
+    if (recipientRowsLoaded) {
+        renderCharts();
+        return Promise.resolve(true);
+    }
+    if (uppRecipientChartLoadPromise) return uppRecipientChartLoadPromise;
+
+    chartSection.classList.add("bpa-upp-recipient-charts-pending");
+    loading.hidden = participantPage?.dataset.uppChartView !== "penerima";
+    errorMessage.hidden = true;
+    uppRecipientChartLoadPromise = (async () => {
+        try {
+            const response = await fetch("/api/penerima-bantuan", { cache: "no-store" });
+            if (!response.ok) {
+                throw new Error("Gagal memuatkan data penerima UPP.");
+            }
+            const payload = await response.json();
+            if (!Array.isArray(payload?.recipients)) {
+                throw new Error("Data penerima UPP tidak sah.");
+            }
+
+            recipientRows = payload.recipients.map(recipient => [
+                recipient.nama || "",
+                recipient.kadPengenalan || "",
+                recipient.telefon || "",
+                recipient.email || "",
+                recipient.status || "",
+                recipient.catatan || "",
+                recipient.pic || ""
+            ]);
+            recipientRowsLoaded = true;
+            renderCharts();
+            return true;
+        } catch (error) {
+            loading.hidden = true;
+            errorMessage.textContent = error.message || "Carta penerima UPP gagal dimuatkan.";
+            errorMessage.hidden = participantPage?.dataset.uppChartView !== "penerima";
+            console.error("UPP recipient chart load error:", error);
+            return false;
+        } finally {
+            uppRecipientChartLoadPromise = null;
+        }
+    })();
+
+    return uppRecipientChartLoadPromise;
+}
+
+window.loadUppRecipientDashboardCharts = loadUppRecipientDashboardCharts;
+
+function animateDashboardLegendContent(force = false) {
+    if (!dashboardLegendList || dashboardLegendList.closest("[hidden]")) return;
+    if (dashboardLegendEntryPending && !force) return;
+    if (force) dashboardLegendEntryPending = false;
+
+    animateDashboardLegendItems(dashboardLegendList);
+}
+
+function animateDashboardLegendItems(list) {
+    if (!list || list.closest("[hidden]")) return;
+
+    const items = [...list.children];
+    if (items.some(item => item.classList.contains("dashboard-legend-content-enter"))) {
+        return;
+    }
 
     items.forEach((item, index) => {
         item.classList.remove("dashboard-legend-content-enter");
@@ -2500,11 +3161,13 @@ function animateDashboardLegendContent() {
     });
 }
 
+window.animateDashboardLegendContent = animateDashboardLegendContent;
+
 function destroyCharts() {
     pieChartExitVersion += 1;
     pieChartExitInProgress = false;
 
-    [lineChart, barChart, pieChart].forEach(chart => {
+    [lineChart, barChart, pieChart, uppRecipientPieChart, uppRecipientBarChart].forEach(chart => {
         if (chart) {
             chart.destroy();
         }
@@ -2514,6 +3177,8 @@ function destroyCharts() {
     barChart = null;
     barChartViewKey = null;
     pieChart = null;
+    uppRecipientPieChart = null;
+    uppRecipientBarChart = null;
 
     lineLegend.innerHTML =
         "";
@@ -2526,6 +3191,9 @@ function destroyCharts() {
     if (dashboardLegendList) {
         dashboardLegendList.innerHTML = "";
     }
+    document.getElementById("uppRecipientPieLegend")?.replaceChildren();
+    document.getElementById("uppRecipientBarLegend")?.replaceChildren();
+    document.getElementById("uppRecipientDashboardLegendList")?.replaceChildren();
 
     updatePieTotal(0);
 }
@@ -2535,12 +3203,91 @@ function updateCharts(animateEntrance = false, animateDataInPlace = false) {
     updatePieChart(animateEntrance, animateDataInPlace);
 }
 
+function updateChartsForParticipantYearChange() {
+    barChart?.resize();
+    pieChart?.resize();
+    updateCharts(false, true);
+}
+
+function updateUppDashboardChartView(view) {
+    const pieCanvas = document.getElementById("pieChart");
+    const barCanvas = document.getElementById("barChart");
+    pieChart = pieCanvas && Chart.getChart(pieCanvas);
+    barChart = barCanvas && Chart.getChart(barCanvas);
+    if (!pieChart || !barChart) {
+        throw new Error("Carta peserta UPP tidak tersedia untuk peralihan paparan.");
+    }
+
+    if (view === "peserta") {
+        updateCharts(false, true);
+        updateUnitBarChartCountBadge(document.getElementById("barChartTitle"), true);
+        return true;
+    }
+    if (view !== "penerima" || !recipientRowsLoaded) return false;
+
+    const entries = getUppRecipientStatusEntries();
+    const labels = entries.map(([label]) => label);
+    const values = entries.map(([, count]) => count);
+    const colors = chartColors(labels, "recipients");
+    const total = values.reduce((sum, value) => sum + value, 0);
+    pieChart.setActiveElements([]);
+    pieChart.tooltip?.setActiveElements([], { x: 0, y: 0 });
+    pieChart.options.onClick = (event, elements) => {
+        const status = entries[elements[0]?.index]?.[0];
+        if (status) openUppRecipientChartFilter(status);
+    };
+    pieChart.options.animation = {
+        ...pieChart.options.animation,
+        duration: 1300,
+        animateRotate: true,
+        animateScale: false,
+        easing: "easeOutCubic"
+    };
+    pieChart.options.plugins.tooltip.callbacks.label = context => {
+        const percentage = total
+            ? (context.parsed / total * 100).toFixed(1)
+            : "0.0";
+        return `Peratusan: ${percentage}% (${context.parsed.toLocaleString()})`;
+    };
+    pieChart.data.labels = labels;
+    pieChart.data.datasets[0].data = values;
+    pieChart.data.datasets[0].backgroundColor = colors;
+    pieChart.update();
+
+    barChart.setActiveElements([]);
+    barChart.tooltip?.setActiveElements([], { x: 0, y: 0 });
+    barChart.options.onClick = (event, elements) => {
+        const status = entries[elements[0]?.index]?.[0];
+        if (status) openUppRecipientChartFilter(status);
+    };
+    barChart.options.animation = {
+        ...barChart.options.animation,
+        duration: 1300,
+        easing: "easeOutCubic"
+    };
+    barChart.options.plugins.tooltip.callbacks.label = context =>
+        `Bilangan: ${context.parsed.y.toLocaleString()}`;
+    barChart.data.labels = labels;
+    barChart.data.datasets[0].data = values;
+    barChart.data.datasets[0].backgroundColor = colors;
+    barChartViewKey = `upp-recipient:${selectedPIC}`;
+    barChart.update();
+
+    updatePieTotal(total);
+    return true;
+}
+
+window.updateUppDashboardChartView = updateUppDashboardChartView;
+
 function animatePieChartOut(chart) {
     if (pieChartExitInProgress) {
         return;
     }
 
-    if (shouldReduceDashboardMotion()) {
+    const isUnitDashboardChart = Boolean(
+        chart.canvas.closest(".bpa-unit-participant-charts")
+    );
+    if (shouldReduceDashboardMotion(isUnitDashboardChart)) {
         chart.destroy();
         if (pieChart === chart) {
             pieChart = null;
@@ -2611,11 +3358,15 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
         section.querySelector(
             ".chart-legend"
         );
-
+    const isUnitDashboardChart = Boolean(
+        canvas.closest(".bpa-unit-participant-charts")
+    );
     const chartCategory = dashboardMode === "participants" ? "program" : "status";
     const barTitle = document.getElementById("barChartTitle");
     const barDescription = document.getElementById("barChartDescription");
     const backButton = document.getElementById("programChartBackButton");
+    const chartViewToggle = document.querySelector("[data-upp-chart-view-toggle]");
+    updateUnitBarChartCountBadge(barTitle);
     const isProgramDrilldown = dashboardMode === "participants" && Boolean(participantProgramDrilldown);
     const shouldShowBackButton = isProgramDrilldown;
     const shouldAnimateBackButton = Boolean(backButton && backButton.hidden && shouldShowBackButton);
@@ -2631,8 +3382,10 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
                 : "Program dengan nama yang sama digabungkan. Pilih program untuk melihat pecahan mengikut tahun."
         );
         if (backButton) backButton.hidden = !shouldShowBackButton;
+        if (chartViewToggle) chartViewToggle.hidden = shouldShowBackButton;
     } else if (backButton) {
         backButton.hidden = true;
+        if (chartViewToggle) chartViewToggle.hidden = false;
     }
     if (shouldAnimateBackButton) {
         backButton.classList.remove("bpa-upp-back-button-enter");
@@ -2647,8 +3400,27 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
     const barIndex = getHeaders().findIndex(
         header => String(header).trim().toLowerCase() === chartCategory
     );
+    const clearUnitChartInPlace = () => {
+        if (!isUnitDashboardChart || !animateDataInPlace || !barChart) return false;
+
+        finishDashboardBarChartEntrance(canvas);
+        barChart.options.animation = {
+            ...barChart.options.animation,
+            duration: shouldReduceDashboardMotion(isUnitDashboardChart) ? 0 : 1300,
+            easing: "easeOutCubic"
+        };
+        barChart.data.labels = [];
+        barChart.data.datasets[0].data = [];
+        barChart.data.datasets[0].backgroundColor = [];
+        barChart.update();
+        barChartViewKey = null;
+        wrapper.style.display = "";
+        legend.style.display = "none";
+        return true;
+    };
 
     if (!currentRows.length || barIndex < 0) {
+        if (clearUnitChartInPlace()) return;
         if (barChart) {
             finishDashboardBarChartEntrance(barChart.canvas);
             barChart.destroy();
@@ -2679,6 +3451,7 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
         : getCategoryCounts(columnIndex);
 
     if (!entries.length) {
+        if (clearUnitChartInPlace()) return;
         if (barChart) {
             finishDashboardBarChartEntrance(barChart.canvas);
             barChart.destroy();
@@ -2715,7 +3488,7 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
     if (barChart && animateDataInPlace) {
         finishDashboardBarChartEntrance(canvas);
         barChart.setActiveElements([]);
-        const shouldAnimate = !shouldReduceDashboardMotion();
+        const shouldAnimate = !shouldReduceDashboardMotion(isUnitDashboardChart);
         barChart.options.animation = {
             ...barChart.options.animation,
             duration: shouldAnimate ? 1300 : 0,
@@ -2745,7 +3518,7 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
         barChart = null;
     }
 
-    const shouldAnimate = !shouldReduceDashboardMotion();
+    const shouldAnimate = !shouldReduceDashboardMotion(isUnitDashboardChart);
     if (shouldAnimate) {
         canvas.classList.add("dashboard-chart-animating");
         barChartEntranceTimeout = window.setTimeout(
@@ -2763,7 +3536,7 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
                 labels,
                 datasets: [{
                     label: "Kuantiti",
-                    data: values,
+                    data: shouldAnimate ? values.map(() => 0) : values,
                     backgroundColor: chartColors(labels),
                     borderWidth: 0
                 }]
@@ -2820,7 +3593,7 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
     );
 
     if (shouldAnimate) {
-        barChart.reset();
+        barChart.data.datasets[0].data = values;
         barChart.update();
     }
 
@@ -2844,6 +3617,7 @@ function updateDashboardChartHeader(title, titleText, description, descriptionTe
     });
 
     if (!changed) return;
+    if (shouldSkipDashboardChartHeaderTransition()) return;
 
     [title, description].filter(Boolean).forEach(element => {
         element.classList.remove("bpa-upp-chart-header-text-enter");
@@ -2860,8 +3634,123 @@ function updateDashboardChartHeader(title, titleText, description, descriptionTe
     });
 }
 
+function shouldSkipDashboardChartHeaderTransition() {
+    return document.querySelector(".bpa-shell-page.dashboard-page")
+        ?.dataset.suppressChartHeaderTransition === "true";
+}
+
+function updateUnitBarChartCountBadge(title, forceAnimation = false) {
+    if (!title) return;
+    const isUppDashboard = Boolean(document.querySelector(".bpa-upp-dashboard-title"));
+    const isUnitParticipantChart = Boolean(title.closest(".bpa-unit-participant-charts"));
+    if (!isUppDashboard && !isUnitParticipantChart) return;
+
+    const header = title.closest(".bpa-unit-participant-charts")
+        ?.querySelector(".bpa-upp-participant-chart-tools")
+        || title.closest("#chartsSection")
+            ?.querySelector(".bpa-upp-participant-chart-tools")
+        || title.closest(".card-header-custom");
+    if (!header) return;
+
+    const participantBadge = header.querySelector(
+        ".bpa-unit-chart-count-badge:not(#uppRecipientCountBadge)"
+    );
+    if (
+        isUppDashboard
+        && title.closest("#chartsSection")?.classList.contains("bpa-upp-charts-recipient-view")
+    ) {
+        if (participantBadge) participantBadge.hidden = true;
+        return;
+    }
+
+    let badge = participantBadge;
+    if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "bpa-unit-chart-count-badge";
+        const backButton = header.querySelector("#programChartBackButton");
+        if (header.classList.contains("bpa-upp-participant-chart-tools")) {
+            header.append(badge);
+        } else {
+            header.insertBefore(badge, backButton);
+        }
+    }
+
+    const isParticipants = dashboardMode === "participants";
+    const count = document.getElementById(
+        isParticipants ? "totalParticipants" : "totalRecipients"
+    );
+    let value = count?.getAttribute("aria-label") || count?.textContent.trim() || "";
+    if (isParticipants && (isUnitParticipantChart || isUppDashboard)) {
+        if (participantProgramDrilldown) {
+            const programColumnIndex = getHeaders().findIndex(
+                header => String(header).trim().toLowerCase() === "program"
+            );
+            const selectedProgram = programColumnIndex < 0
+                ? null
+                : getParticipantProgramChartEntries(programColumnIndex, true)
+                    .find(entry => entry[2] === participantProgramDrilldown.key);
+            value = (selectedProgram?.[1] || 0).toLocaleString();
+        } else {
+            const selectedYear = selectedParticipantYear;
+            value = getParticipantUnitFilteredRows()
+                .filter(row => !selectedYear || String(row[4] ?? "")
+                    .split(",")
+                    .some(program => getProgramYear(program.trim()) === selectedYear))
+                .length
+                .toLocaleString();
+        }
+    }
+
+    badge.hidden = !value || value === "—";
+    if (badge.hidden) return;
+
+    const label = isParticipants ? "peserta" : "penerima";
+    const badgeValue = `${value} ${label}`;
+    if (isParticipants) {
+        if (forceAnimation || badge.dataset.jumbleTarget !== badgeValue) {
+            badge.dataset.jumbleTarget = badgeValue;
+            if (forceAnimation || badge.textContent.trim() !== badgeValue) {
+                if (window.bpaDashboardUnitEntryNumberTransition) {
+                    const frame = statNumberAnimationFrames.get(badge);
+                    if (frame !== undefined) {
+                        window.cancelAnimationFrame(frame);
+                        statNumberAnimationFrames.delete(badge);
+                    }
+                    badge.textContent = badgeValue;
+                } else {
+                    animateDashboardStatNumber(
+                        badge,
+                        badgeValue,
+                        1900,
+                        isUnitParticipantChart,
+                        true
+                    );
+                }
+            }
+        }
+    } else {
+        const frame = statNumberAnimationFrames.get(badge);
+        if (frame !== undefined) {
+            window.cancelAnimationFrame(frame);
+            statNumberAnimationFrames.delete(badge);
+        }
+        delete badge.dataset.jumbleTarget;
+        badge.textContent = badgeValue;
+        badge.removeAttribute("aria-label");
+    }
+    badge.setAttribute(
+        "aria-label",
+        `Jumlah ${label}: ${value}`
+    );
+}
+
 function animateDashboardChartHeaders() {
-    if (shouldReduceDashboardMotion()) return;
+    if (
+        shouldReduceDashboardMotion() ||
+        shouldSkipDashboardChartHeaderTransition()
+    ) {
+        return;
+    }
 
     [
         "pieChartTitle",
@@ -2927,6 +3816,9 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
         section.querySelector(
             ".chart-legend"
         );
+    const isUnitDashboardChart = Boolean(
+        canvas.closest(".bpa-unit-participant-charts")
+    );
 
     const chartCategory = dashboardMode === "participants" ? "program" : "status";
     const pieTitle = document.getElementById("pieChartTitle");
@@ -2950,19 +3842,21 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
     );
 
     if (!currentRows.length || pieIndex < 0) {
-        updatePieTotal(0);
-        if (pieChart) {
-            animatePieChartOut(pieChart);
+        if (!isUnitDashboardChart) {
+            updatePieTotal(0);
+            if (pieChart) {
+                animatePieChartOut(pieChart);
+                return;
+            }
+
+            wrapper.style.display =
+                "none";
+
+            legend.style.display =
+                "none";
+
             return;
         }
-
-        wrapper.style.display =
-            "none";
-
-        legend.style.display =
-            "none";
-
-        return;
     }
 
     wrapper.style.display =
@@ -2974,20 +3868,42 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
     const columnIndex =
         Number(pieIndex);
 
-    const entries = dashboardMode === "participants"
-        ? getParticipantProgramChartEntries(columnIndex)
-        : getCategoryCounts(columnIndex);
+    const entries = !currentRows.length || pieIndex < 0
+        ? []
+        : dashboardMode === "participants"
+            ? getParticipantProgramChartEntries(columnIndex)
+            : getCategoryCounts(columnIndex);
 
     if (!entries.length) {
-        if (pieChart) {
+        if (isUnitDashboardChart) {
+            updatePieTotal(0, false);
+            wrapper.style.display = "";
+            legend.style.display = "none";
+            legend.replaceChildren();
+            if (pieChart) {
+                const shouldAnimate = !shouldReduceDashboardMotion(isUnitDashboardChart);
+                pieChart.options.animation = {
+                    ...pieChart.options.animation,
+                    duration: shouldAnimate ? 1300 : 0,
+                    animateRotate: true,
+                    animateScale: false,
+                    easing: "easeOutCubic"
+                };
+                delete pieChart.options.animation.onComplete;
+                pieChart.data.datasets[0].data = pieChart.data.labels.map(() => 0);
+                pieChart.update();
+                return;
+            }
+        } else if (pieChart) {
             updatePieTotal(0);
             animatePieChartOut(pieChart);
             return;
+        } else {
+            updatePieTotal(0);
+            wrapper.style.display = "none";
+            legend.style.display = "none";
+            return;
         }
-        updatePieTotal(0);
-        wrapper.style.display = "none";
-        legend.style.display = "none";
-        return;
     }
 
     const total =
@@ -3006,6 +3922,9 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
 
     const labels = entries.map(([label]) => label);
     const values = entries.map(([, count]) => count);
+    const hadPieData = Boolean(
+        pieChart?.data.datasets[0]?.data.some(value => Number(value) > 0)
+    );
     const hasSameData = pieChart &&
         pieChart.data.labels.length === labels.length &&
         labels.every((label, index) => pieChart.data.labels[index] === label) &&
@@ -3019,7 +3938,7 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
     }
 
     if (pieChart && animateDataInPlace) {
-        const shouldAnimate = !shouldReduceDashboardMotion();
+        const shouldAnimate = !shouldReduceDashboardMotion(isUnitDashboardChart);
         pieChart.options.animation = {
             ...pieChart.options.animation,
             duration: shouldAnimate ? 1300 : 0,
@@ -3042,7 +3961,12 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
         pieChart.data.labels = labels;
         pieChart.data.datasets[0].data = values;
         pieChart.data.datasets[0].backgroundColor = chartColors(labels);
-        if (hasSameData && shouldAnimate) pieChart.reset();
+        if (
+            shouldAnimate &&
+            (hasSameData || (isUnitDashboardChart && !hadPieData))
+        ) {
+            pieChart.reset();
+        }
         pieChart.update();
         return;
     }
@@ -3052,7 +3976,7 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
         return;
     }
 
-    const shouldAnimate = !shouldReduceDashboardMotion();
+    const shouldAnimate = !shouldReduceDashboardMotion(isUnitDashboardChart);
     pieChart = new Chart(
         canvas,
         {
@@ -3075,12 +3999,15 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
                 },
                 cutout: "64%",
                 animation: {
-                    duration: shouldAnimate ? 1300 : 0,
+                    duration: shouldAnimate ? (isUnitDashboardChart ? 1100 : 1300) : 0,
                     animateRotate: true,
                     animateScale: false,
-                    easing: "easeOutCubic"
+                    easing: isUnitDashboardChart ? "easeOutQuart" : "easeOutCubic"
                 },
                 transitions: {
+                    ...(isUnitDashboardChart
+                        ? { attach: { animation: { duration: 0 } } }
+                        : {}),
                     resize: { animation: { duration: 0 } }
                 },
                 onClick: (event, elements) => {

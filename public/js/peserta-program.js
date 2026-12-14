@@ -2,21 +2,27 @@
     const columns = [
         ["nama", "NAMA"],
         ["kadPengenalan", "KAD PENGENALAN"],
+        ["telefon", "TELEFON"],
         ["ketegori", "KATEGORI"],
-        ["incomeBefore", "PENDAPATAN AWAL/SEBELUM"],
-        ["incomeAfter", "PENDAPATAN SEMASA/SELEPAS"],
+        ["asnaf", "ASNAF"],
+        ["jenisBantuan", "JENIS BANTUAN"],
         ["status", "STATUS"],
         ["catatan", "CATATAN"],
+        ["incomeBefore", "PENDAPATAN AWAL/SEBELUM"],
+        ["incomeAfter", "PENDAPATAN SEMASA/SELEPAS"],
         ["jumlahProgram", "BILANGAN PROGRAM"],
         ["programs", "PROGRAM"],
         ["unit", "UNIT"],
         ["sourceFile", "SUMBER FAIL"]
     ];
+    const defaultVisibleColumns = () => columns.map(([key]) =>
+        !["incomeBefore", "incomeAfter", "unit", "sourceFile"].includes(key)
+    );
     const pageSize = 100;
     const $ = id => document.getElementById(id);
     let rows = [];
     let filteredRows = [];
-    let visibleColumns = columns.map(([key]) => key !== "unit" && key !== "sourceFile");
+    let visibleColumns = defaultVisibleColumns();
     let columnWidths = [45, ...columns.map(() => 160), 84];
     let currentPage = 1;
     let sortColumn = -1;
@@ -46,7 +52,8 @@
         ? (row.programs || []).join(", ")
         : row[key] ?? "";
     const editable = key => [
-        "nama", "kadPengenalan", "ketegori", "incomeBefore",
+        "nama", "kadPengenalan", "ketegori", "asnaf", "jenisBantuan",
+        "telefon", "incomeBefore",
         "incomeAfter", "status", "catatan", "programs"
     ].includes(key);
     const escapeHtml = value => String(value ?? "")
@@ -83,7 +90,7 @@
         });
         rows = [];
         filteredRows = [];
-        visibleColumns = columns.map(([key]) => key !== "unit" && key !== "sourceFile");
+        visibleColumns = defaultVisibleColumns();
         columnWidths = [45, ...columns.map(() => 160), 84];
         currentPage = 1;
         sortColumn = -1;
@@ -436,7 +443,9 @@
             save.disabled = !hasChanges;
             save.title = hasChanges ? "Simpan perubahan" : "Disimpan";
             save.setAttribute("aria-label", save.title);
-            save.innerHTML = '<i class="bi bi-floppy"></i>';
+            if (!save.querySelector(".bi-floppy")) {
+                save.innerHTML = '<i class="bi bi-floppy"></i>';
+            }
             save.classList.remove("is-saving");
             save.classList.toggle("has-changes", hasChanges);
             save.classList.toggle("saved", !hasChanges);
@@ -504,9 +513,12 @@
         const normalized = [];
         values.forEach(item => {
             const name = String(item ?? "").trim();
+            const comparableName = normalizeProgramName(name).toLowerCase();
             if (
                 name &&
-                !normalized.some(existing => existing.toLowerCase() === name.toLowerCase())
+                !normalized.some(existing =>
+                    normalizeProgramName(existing).toLowerCase() === comparableName
+                )
             ) {
                 normalized.push(name);
             }
@@ -514,11 +526,17 @@
         return normalized;
     }
 
+    function normalizeProgramName(value) {
+        return String(value ?? "").replace(/[ \t]*[\r\n]+[ \t]*/g, " ").trim();
+    }
+
     function sameProgramLists(first, second) {
         const normalizedFirst = normalizeProgramList(first);
         const normalizedSecond = normalizeProgramList(second);
         return normalizedFirst.length === normalizedSecond.length &&
-            normalizedFirst.every((name, index) => name === normalizedSecond[index]);
+            normalizedFirst.every((name, index) =>
+                normalizeProgramName(name) === normalizeProgramName(normalizedSecond[index])
+            );
     }
 
     function appendParticipantProgramInput(value = "", originalValue = value) {
@@ -528,13 +546,15 @@
 
         const item = document.createElement("li");
         const input = document.createElement("input");
+        const displayedValue = normalizeProgramName(value);
+        const originalProgram = String(originalValue ?? "").trim();
         input.type = "text";
         input.className = "form-control participant-program-input";
         input.dataset.programEntry = "true";
-        input.dataset.originalProgram = originalValue;
-        input.dataset.sharedProgramName = originalValue;
-        input.dataset.lastProgramValue = value;
-        input.value = value;
+        input.dataset.originalProgram = originalProgram;
+        input.dataset.sharedProgramName = normalizeProgramName(originalProgram);
+        input.dataset.lastProgramValue = displayedValue;
+        input.value = displayedValue;
         input.setAttribute("aria-label", "Nama program");
 
         const removeButton = document.createElement("button");
@@ -553,7 +573,11 @@
         return [...$("participantListPrograms").querySelectorAll(
             "input[data-program-entry]"
         )]
-            .map(input => input.value.trim())
+            .map(input => {
+                const value = input.value.trim();
+                const original = String(input.dataset.originalProgram ?? "").trim();
+                return value === normalizeProgramName(original) ? original : value;
+            })
             .filter(Boolean);
     }
 
@@ -568,18 +592,23 @@
         const key = `${rowKey(row)}:programs`;
         const existing = pendingChanges.get(key);
         const oldValue = existing?.oldValue ?? normalizeProgramList(row.programs);
+        if (sameProgramLists(programs, oldValue)) {
+            if (existing) {
+                row.programs = normalizeProgramList(oldValue);
+                row.jumlahProgram = row.programs.length;
+            }
+            pendingChanges.delete(key);
+            return;
+        }
+
         row.programs = programs;
         row.jumlahProgram = programs.length;
-        if (sameProgramLists(programs, oldValue)) {
-            pendingChanges.delete(key);
-        } else {
-            pendingChanges.set(key, {
-                row,
-                key: "programs",
-                oldValue: normalizeProgramList(oldValue),
-                newValue: programs
-            });
-        }
+        pendingChanges.set(key, {
+            row,
+            key: "programs",
+            oldValue: normalizeProgramList(oldValue),
+            newValue: programs
+        });
     }
 
     function stageParticipantProgramsDraft() {
@@ -598,14 +627,15 @@
         const inputsChanged = [...$("participantListPrograms").querySelectorAll(
             "input[data-program-entry]"
         )].some(input =>
-            input.value.trim() !== String(input.dataset.lastProgramValue ?? "").trim()
+            input.value.trim() !== normalizeProgramName(input.dataset.lastProgramValue)
         );
         return inputsChanged || !sameProgramLists(draft, programsModalRow.programs);
     }
 
     function replaceParticipantProgramName(programs, oldName, newName) {
+        const normalizedOldName = normalizeProgramName(oldName).toLowerCase();
         const replaced = normalizeProgramList(programs).map(program =>
-            program.trim().toLowerCase() === oldName.trim().toLowerCase()
+            normalizeProgramName(program).toLowerCase() === normalizedOldName
                 ? newName.trim()
                 : program
         );
@@ -613,9 +643,9 @@
     }
 
     async function handleParticipantProgramNameChange(input) {
-        const newName = input.value.trim();
-        const previousName = String(input.dataset.lastProgramValue ?? "").trim();
-        const sharedName = String(input.dataset.sharedProgramName ?? "").trim();
+        const newName = normalizeProgramName(input.value);
+        const previousName = normalizeProgramName(input.dataset.lastProgramValue);
+        const sharedName = normalizeProgramName(input.dataset.sharedProgramName);
         input.dataset.lastProgramValue = newName;
         stageParticipantProgramsDraft();
         applyFilters();
@@ -627,7 +657,7 @@
         const matchingRows = rows.filter(row =>
             row !== programsModalRow &&
             normalizeProgramList(row.programs).some(program =>
-                program.trim().toLowerCase() === sharedName.toLowerCase()
+                normalizeProgramName(program).toLowerCase() === sharedName.toLowerCase()
             )
         );
         if (!matchingRows.length) return;
@@ -671,8 +701,7 @@
         );
         for (const input of inputs) {
             if (
-                input.value.trim() !==
-                String(input.dataset.lastProgramValue ?? "").trim()
+                input.value.trim() !== normalizeProgramName(input.dataset.lastProgramValue)
             ) {
                 await handleParticipantProgramNameChange(input);
                 await programsRenamePromptPromise;
@@ -1055,6 +1084,14 @@
     function startEditing(cell, row, key, initialCharacter = null) {
         if (editingCell || !editable(key)) return;
         editingCell = { cell, row, key, oldValue: cellValue(row, key) };
+        const save = $("participantSaveButton");
+        if (save) {
+            save.disabled = false;
+            save.title = "Simpan perubahan";
+            save.setAttribute("aria-label", save.title);
+            save.classList.add("has-changes");
+            save.classList.remove("saved");
+        }
         cell.classList.remove("active-cell", "selected-cell");
         cell.classList.add("editing-cell");
         const input = document.createElement("input");
@@ -1393,6 +1430,7 @@
                 return;
             }
         }
+        if (editingCell) await finishEditing(true);
         const save = $("participantSaveButton");
         const savedChangeCount = pendingChanges.size;
         if (!savedChangeCount) return;
@@ -1459,6 +1497,9 @@
             nama: $("participantAddNama").value.trim(),
             kadPengenalan: $("participantAddKP").value.trim(),
             ketegori: $("participantAddCategory").value.trim(),
+            asnaf: $("participantAddAsnaf").value.trim(),
+            jenisBantuan: $("participantAddJenisBantuan").value.trim(),
+            telefon: $("participantAddTelefon").value.trim(),
             programs: $("participantAddProgram").value.trim()
         };
         try {

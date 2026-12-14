@@ -1176,41 +1176,70 @@ function editMappedRecord(PDO $pdo, array $payload, string $username, bool $part
             if ($categoryIndex === false) {
                 $categoryIndex = array_search('KETEGORI', $headers, true);
             }
+            $asnafIndex = array_search('ASNAF', $headers, true);
+            $jenisBantuanIndex = array_search('JENIS BANTUAN', $headers, true);
+            $telefonIndex = array_search('TELEFON', $headers, true);
             $incomeBeforeIndex = array_search('PENDAPATAN AWAL/SEBELUM', $headers, true);
             $incomeAfterIndex = array_search('PENDAPATAN SEMASA/SELEPAS', $headers, true);
             $statusIndex = array_search('STATUS', $headers, true);
             $notesIndex = array_search('CATATAN', $headers, true);
             $nameIndex = array_search('NAMA', $headers, true);
             $changes = is_array($payload['changes'] ?? null) ? $payload['changes'] : [];
-            $matched = 0;
-            foreach ($rows as $index => &$row) {
-                if ($index === 0 || trim($row[$identityIndex] ?? '') !== $identity) {
-                    continue;
+            $matchedRows = [];
+            foreach ($rows as $index => $row) {
+                if ($index > 0 && trim($row[$identityIndex] ?? '') === $identity) {
+                    $matchedRows[] = $index;
                 }
-                $matched++;
-                if (!$delete) {
-                    foreach ($changes as $key => $value) {
-                        $normalizedKey = strtolower(preg_replace('/[^a-z0-9]/i', '', (string)$key) ?? '');
-                        $columnIndex = match ($normalizedKey) {
-                            'nama' => $nameIndex,
-                            'kadpengenalan', 'kp' => $identityIndex,
-                            'kategori', 'ketegori' => $categoryIndex,
-                            'incomebefore' => $incomeBeforeIndex,
-                            'incomeafter' => $incomeAfterIndex,
-                            'status' => $statusIndex,
-                            'catatan' => $notesIndex,
-                            'program', 'programs' => $programIndex,
-                            default => false,
+            }
+            $matched = count($matchedRows);
+            if ($matched === 0) {
+                continue;
+            }
+            if (!$delete) {
+                foreach ($changes as $key => $value) {
+                    $normalizedKey = strtolower(preg_replace('/[^a-z0-9]/i', '', (string)$key) ?? '');
+                    $columnIndex = match ($normalizedKey) {
+                        'nama' => $nameIndex,
+                        'kadpengenalan', 'kp' => $identityIndex,
+                        'kategori', 'ketegori' => $categoryIndex,
+                        'asnaf' => $asnafIndex,
+                        'jenisbantuan' => $jenisBantuanIndex,
+                        'telefon' => $telefonIndex,
+                        'incomebefore' => $incomeBeforeIndex,
+                        'incomeafter' => $incomeAfterIndex,
+                        'status' => $statusIndex,
+                        'catatan' => $notesIndex,
+                        'program', 'programs' => $programIndex,
+                        default => false,
+                    };
+                    if ($columnIndex === false) {
+                        $missingHeader = match ($normalizedKey) {
+                            'asnaf' => 'ASNAF',
+                            'jenisbantuan' => 'JENIS BANTUAN',
+                            'telefon' => 'TELEFON',
+                            default => null,
                         };
-                        if ($columnIndex !== false) {
-                            $row[$columnIndex] = (string)$value;
+                        if ($missingHeader !== null) {
+                            $columnIndex = array_search($missingHeader, $headers, true);
+                            if ($columnIndex === false) {
+                                $columnIndex = count($headers);
+                                $headers[] = $missingHeader;
+                                $rows[0][] = $missingHeader;
+                                foreach ($rows as $rowIndex => &$row) {
+                                    if ($rowIndex > 0) {
+                                        $row[] = '';
+                                    }
+                                }
+                                unset($row);
+                            }
+                        }
+                    }
+                    if ($columnIndex !== false) {
+                        foreach ($matchedRows as $rowIndex) {
+                            $rows[$rowIndex][$columnIndex] = (string)$value;
                         }
                     }
                 }
-            }
-            unset($row);
-            if ($matched === 0) {
-                continue;
             }
             if ($delete) {
                 $rows = array_values(array_filter($rows, static fn($row, $index): bool => $index === 0 || trim($row[$identityIndex] ?? '') !== $identity, ARRAY_FILTER_USE_BOTH));
@@ -1889,6 +1918,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             if ($categoryIndex === false) {
                 $categoryIndex = array_search('KETEGORI', $headers, true);
             }
+            $asnafIndex = array_search('ASNAF', $headers, true);
+            $jenisBantuanIndex = array_search('JENIS BANTUAN', $headers, true);
+            $telefonIndex = array_search('TELEFON', $headers, true);
             $incomeBeforeIndex = array_search('PENDAPATAN AWAL/SEBELUM', $headers, true);
             $incomeAfterIndex = array_search('PENDAPATAN SEMASA/SELEPAS', $headers, true);
             $statusIndex = array_search('STATUS', $headers, true);
@@ -1905,6 +1937,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                         'nama' => trim($row[$nameIndex] ?? ''),
                         'kadPengenalan' => $identity,
                         'ketegori' => $categoryIndex !== false ? trim($row[$categoryIndex] ?? '') : '',
+                        'asnaf' => $asnafIndex !== false ? trim($row[$asnafIndex] ?? '') : '',
+                        'jenisBantuan' => $jenisBantuanIndex !== false ? trim($row[$jenisBantuanIndex] ?? '') : '',
+                        'telefon' => $telefonIndex !== false ? trim($row[$telefonIndex] ?? '') : '',
                         'incomeBefore' => $incomeBeforeIndex !== false ? trim($row[$incomeBeforeIndex] ?? '') : '',
                         'incomeAfter' => $incomeAfterIndex !== false ? trim($row[$incomeAfterIndex] ?? '') : '',
                         'status' => $statusIndex !== false ? trim($row[$statusIndex] ?? '') : '',
@@ -1921,6 +1956,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                     'incomeAfter' => $incomeAfterIndex,
                     'status' => $statusIndex,
                     'catatan' => $notesIndex,
+                    'asnaf' => $asnafIndex,
+                    'jenisBantuan' => $jenisBantuanIndex,
+                    'telefon' => $telefonIndex,
                 ] as $field => $fieldIndex) {
                     if ($item[$field] === '' && $fieldIndex !== false) {
                         $item[$field] = trim($row[$fieldIndex] ?? '');
@@ -1956,6 +1994,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 'nama' => $item['nama'],
                 'kadPengenalan' => $item['kadPengenalan'],
                 'ketegori' => $item['ketegori'],
+                'asnaf' => $item['asnaf'],
+                'jenisBantuan' => $item['jenisBantuan'],
+                'telefon' => $item['telefon'],
                 'incomeBefore' => $item['incomeBefore'],
                 'incomeAfter' => $item['incomeAfter'],
                 'status' => $item['status'],
@@ -2269,6 +2310,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 $alternates = $header === 'KATEGORI' ? ['kategori', 'ketegori'] : [$key];
                 if ($header === 'KAD PENGENALAN') {
                     $alternates = ['kadpengenalan', 'kp'];
+                }
+                if ($header === 'JENIS BANTUAN') {
+                    $alternates = ['jenisbantuan', 'jenisBantuan'];
                 }
                 if ($header === 'PROGRAM') {
                     $alternates = ['program', 'programs'];
@@ -5613,6 +5657,10 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         background: #fff;
         color: #172033;
         box-shadow: 0 10px 26px rgba(15, 23, 42, .14);
+    }
+    .bpa-shell-page[data-program-list-unit] > .container.mt-4 {
+        width: 100%;
+        max-width: none;
     }
     .bpa-shell-page[data-program-list-unit] > .container.mt-4 > .card:not(.program-filter-card) {
         margin-bottom: 12px !important;

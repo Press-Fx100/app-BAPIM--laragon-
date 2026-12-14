@@ -898,13 +898,16 @@ async function revealInitialPage() {
     await waitForStylesheets();
     await document.fonts.ready;
     await nextFrame();
-    initializeBpaDashboardSwitcher();
+    await initializeBpaDashboardSwitcher();
     const bpaDashboardRoot = appPathname(window.location.pathname) === "/bpa/dashboard"
         ? pageContent.querySelector(".bpa-dashboard-content")
         : null;
+    const isUppDashboard = pageContent
+        ?.querySelector(".bpa-shell-page")
+        ?.dataset.dashboardUnit === "UPP";
     if (bpaDashboardRoot) {
         animateBpaDashboardEntry(bpaDashboardRoot);
-    } else {
+    } else if (!isUppDashboard) {
         animatePageEntry(pageContent);
     }
     await finishPageLoading(true);
@@ -1407,6 +1410,17 @@ document.addEventListener("change", event => {
     })();
     if (availableYears.length && !availableYears.includes(requestedYear)) return;
 
+    if (control.dataset.dashboardYearMode === "participants") {
+        control.dataset.participantYear = String(requestedYear);
+        bpaParticipantDashboardYear = String(requestedYear);
+        control.dataset.programYear = String(requestedYear);
+        bpaDashboardProgramYear = String(requestedYear);
+        window.updateBpaDashboardYear?.(String(requestedYear));
+        return;
+    }
+
+    control.dataset.programYear = String(requestedYear);
+    bpaDashboardProgramYear = String(requestedYear);
     window.updateBpaDashboardYear?.(String(requestedYear));
 });
 
@@ -1762,14 +1776,46 @@ async function selectBpaProgramList(unit, selector, root, parameters = new URLSe
 }
 
 function initializeBpaDashboardSwitcher() {
-    if (appPathname(window.location.pathname) !== "/bpa/dashboard") return;
+    if (appPathname(window.location.pathname) !== "/bpa/dashboard") return Promise.resolve();
     const root = pageContent?.querySelector(".bpa-shell-page");
-    if (!root || root.dataset.dashboardSwitcherReady === "true" || !window.appCurrentUser) return;
+    if (!root || !window.appCurrentUser) return Promise.resolve();
+    if (root.dataset.dashboardSwitcherReady === "true") {
+        return root.bpaDashboardInitialLoadPromise || Promise.resolve();
+    }
 
+    bpaDashboardActivePage = "program";
+    bpaParticipantDashboardYear = "";
     root.dataset.dashboardSwitcherReady = "true";
+    root.addEventListener("click", event => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target) return;
+
+        const button = target.closest("[data-bpa-unit-dashboard-view]");
+        if (!button || !root.contains(button)) return;
+
+        const page = button.dataset.bpaUnitDashboardView;
+        if (page) {
+            const animateParticipantCharts =
+                page === "peserta" && root.dataset.dashboardUnit !== "UPP";
+            setBpaUnitDashboardPage(root, page, true, animateParticipantCharts);
+            if (page === "peserta" && root.dataset.dashboardUnit === "UPP") {
+                ensureUppDashboardData(root, "participants");
+            }
+            if (page === "program" && root.dataset.dashboardUnit === "UPP") {
+                ensureUppProgramContent(root);
+            }
+        }
+    });
     const allowedCards = getBpaCardsForAccess(bpaDashboardCards, "bpaDashboard");
     const initialUnit = root.dataset.dashboardInitialUnit || allowedCards[0]?.id || "BPA";
-    root.dataset.dashboardUnit = initialUnit;
+    bpaDashboardActivePage = initialUnit === "BPA" ? "program" : "peserta";
+    root.dataset.dashboardUnit = initialUnit === "UPP" ? "BPA" : initialUnit;
+    if (initialUnit === "UPP") {
+        root.classList.remove("dashboard-data-pending");
+        root.classList.add("bpa-upp-dashboard-preloading");
+        root.querySelector("#statsSection")?.setAttribute("hidden", "");
+        root.querySelector("#chartsSection")?.setAttribute("hidden", "");
+    }
     const unitDescriptions = JSON.parse(root.dataset.unitDescriptions || "{}");
     bpaDashboardCards.forEach(card => {
         if (unitDescriptions[card.id]) {
@@ -1782,8 +1828,16 @@ function initializeBpaDashboardSwitcher() {
         .filter(script => !script.src);
     bpaDashboardScripts = inlineDashboardScripts.map(script => script.cloneNode(true));
     const initialUrl = new URL(window.location.href);
-    const initialYear = initialUrl.searchParams.get("tahun")
+    const initialYear = root.querySelector(
+        "#bpa-unit-dashboard-year, #bpa-dashboard-year"
+    )?.value
+        || initialUrl.searchParams.get("tahun")
         || String(new Date().getFullYear());
+    bpaDashboardProgramYear = initialYear;
+    if (initialUrl.searchParams.has("tahun")) {
+        initialUrl.searchParams.delete("tahun");
+        window.history.replaceState(window.history.state, "", initialUrl.href);
+    }
     bpaDashboardCache = new Map([[`${initialUnit === "UPP" ? "BPA" : initialUnit}:${initialYear}`, {
         markup: root.innerHTML,
         styles: bpaDashboardStyles,
@@ -1813,11 +1867,15 @@ function initializeBpaDashboardSwitcher() {
     toolbar.hidden = allowedCards.length <= 1;
     root.before(toolbar);
     if (initialUnit === "UPP") {
-        selectBpaDashboard(initialUnit, toolbar, root).catch(error => {
+        root.bpaDashboardInitialLoadPromise = selectBpaDashboard(initialUnit, toolbar, root).catch(error => {
             console.error("UPP dashboard load error:", error);
             showBpaDashboardError(root, error);
         });
+        return root.bpaDashboardInitialLoadPromise;
+    } else {
+        initializeBpaUnitParticipantCharts(root, initialUnit, initialYear);
     }
+    return Promise.resolve();
 }
 
 function showBpaDashboardError(root, error) {
@@ -1829,9 +1887,926 @@ function showBpaDashboardError(root, error) {
     root.append(alert);
 }
 
+let bpaDashboardActivePage = "program";
+let bpaParticipantDashboardYear = "";
+let bpaDashboardProgramYear = "";
+const bpaUnitDashboardEntryAnimations = new WeakMap();
+const bpaParticipantChartUnits = new Set(["UAK", "UPU", "UPA", "ULK"]);
+
+function refreshBpaUnitDashboardYearSelect(select) {
+    const wrapper = select.closest(".custom-select");
+    const button = wrapper?.querySelector(".custom-select-button");
+    const menu = wrapper?.querySelector(".custom-select-menu");
+    if (!wrapper || !button || !menu) return;
+
+    menu.replaceChildren(...Array.from(select.options, option => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "custom-select-option";
+        item.textContent = option.textContent;
+        item.dataset.value = option.value;
+        item.setAttribute("role", "option");
+        item.disabled = select.disabled;
+        item.classList.toggle("active", option.value === select.value);
+        return item;
+    }));
+
+    const option = select.options[select.selectedIndex];
+    button.textContent = option?.value === "" && select.dataset.emptyLabel
+        ? select.dataset.emptyLabel
+        : option?.textContent.trim() || "";
+    button.disabled = select.disabled;
+    button.setAttribute("aria-disabled", String(select.disabled));
+    wrapper.classList.toggle("disabled", select.disabled);
+}
+
+function setBpaUnitDashboardYearOptions(container, page) {
+    if (container.dataset.dashboardUnit === "UPP") return;
+
+    const select = container.querySelector("#bpa-unit-dashboard-year");
+    if (!select) return;
+
+    if (!select.dataset.programYearOptions) {
+        const programOptions = [...select.options].map(option => ({
+            value: option.value,
+            label: option.textContent.trim()
+        }));
+        select.dataset.programYearOptions = JSON.stringify(programOptions);
+        select.dataset.programYear = select.value;
+        select.dataset.programYearAriaLabel =
+            select.getAttribute("aria-label") || "Pilih tahun dashboard";
+        select.dataset.programYearLabel =
+            container.querySelector('label[for="bpa-unit-dashboard-year"]')?.textContent.trim()
+            || "Tahun dashboard";
+    }
+
+    const label = container.querySelector('label[for="bpa-unit-dashboard-year"]');
+    const unit = container.dataset.dashboardUnit;
+    if (page === "peserta") {
+        let participantYears = [];
+        try {
+            participantYears = JSON.parse(select.dataset.participantYears || "[]")
+                .map(String);
+        } catch (error) {
+            console.error("Tahun peserta dashboard tidak sah:", error);
+        }
+
+        let programOptions = [];
+        try {
+            programOptions = JSON.parse(select.dataset.programYearOptions || "[]");
+        } catch (error) {
+            console.error("Tahun ringkasan dashboard tidak sah:", error);
+        }
+        const years = [...new Set([
+            ...programOptions.map(option => String(option.value)),
+            ...participantYears
+        ])].filter(year =>
+            /^\d{4}$/.test(year) &&
+            Number(year) >= 2000 &&
+            Number(year) <= 2100
+        ).sort((a, b) => Number(b) - Number(a));
+        const selectedYear = years.includes(bpaParticipantDashboardYear)
+            ? bpaParticipantDashboardYear
+            : years.includes(select.dataset.programYear)
+                ? select.dataset.programYear
+                : years.find(year => Number(year) <= new Date().getFullYear())
+                    || years[0]
+                    || "";
+        bpaParticipantDashboardYear = selectedYear;
+        select.dataset.participantYear = selectedYear;
+        select.dataset.dashboardYearMode = "participants";
+        select.dataset.dashboardYearUnit = unit;
+        select.dataset.availableYears = JSON.stringify(
+            years.map(Number).filter(Number.isInteger)
+        );
+        select.dataset.currentYear = selectedYear;
+        select.dataset.emptyLabel = years.length ? "" : "-";
+        select.replaceChildren(...(
+            years.length
+                ? years.map(year => new Option(year, year))
+                : [new Option("-", "", true, true)]
+        ));
+        select.value = selectedYear;
+        refreshBpaUnitDashboardYearSelect(select);
+        select.setAttribute("aria-label", `Pilih tahun dashboard ${unit}`);
+        if (label) label.textContent = `Tahun dashboard ${unit}`;
+        return;
+    }
+
+    let programOptions = [];
+    try {
+        programOptions = JSON.parse(select.dataset.programYearOptions || "[]");
+    } catch (error) {
+        console.error("Tahun ringkasan dashboard tidak sah:", error);
+    }
+
+    const selectedYear = programOptions.some(option =>
+        option.value === select.dataset.programYear
+    )
+        ? select.dataset.programYear
+        : programOptions[0]?.value || "";
+    select.dataset.dashboardYearMode = "program";
+    select.dataset.dashboardYearUnit = unit;
+    select.dataset.availableYears = JSON.stringify(
+        programOptions.map(option => Number(option.value)).filter(Number.isInteger)
+    );
+    select.dataset.currentYear = selectedYear;
+    delete select.dataset.emptyLabel;
+    select.replaceChildren(...programOptions.map(option => new Option(option.label, option.value)));
+    select.value = selectedYear;
+    refreshBpaUnitDashboardYearSelect(select);
+    select.setAttribute("aria-label", select.dataset.programYearAriaLabel);
+    if (label) label.textContent = select.dataset.programYearLabel;
+}
+
+function animateBpaUnitDashboardPageEntry(
+    container,
+    page,
+    { includeSwitcher = false, includePage = true } = {}
+) {
+    if (document.visibilityState === "hidden") return;
+
+    const activePage = container.querySelector(
+        `[data-bpa-unit-dashboard-page="${page}"]`
+    );
+    const switcher = includeSwitcher
+        ? container.querySelector(".bpa-unit-dashboard-page-switch")
+        : null;
+    const targets = [
+        includeSwitcher ? switcher : null,
+        includePage ? activePage : null
+    ].filter(element =>
+        element && element.getClientRects().length > 0
+    );
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    targets.forEach((element, index) => {
+        bpaUnitDashboardEntryAnimations.get(element)?.cancel();
+        const animation = element.animate(
+            [
+                { opacity: 0, transform: "translateY(10px)" },
+                { opacity: 1, transform: "translateY(0)" }
+            ],
+            {
+                duration: reducedMotion ? 180 : 420,
+                delay: reducedMotion ? 0 : index * 45,
+                easing: "cubic-bezier(.2, .75, .25, 1)",
+                fill: "both"
+            }
+        );
+        bpaUnitDashboardEntryAnimations.set(element, animation);
+        animation.addEventListener("finish", () => {
+            if (bpaUnitDashboardEntryAnimations.get(element) !== animation) return;
+            bpaUnitDashboardEntryAnimations.delete(element);
+            animation.cancel();
+        }, { once: true });
+    });
+}
+
+function getBpaUnitDashboardSummaryElements(programContent) {
+    if (!programContent) return null;
+
+    const children = [...programContent.children];
+    const progressCard = children.find(child =>
+        child.querySelector?.("h5")?.textContent.trim().startsWith("Progress SKU")
+    );
+    const programCardsRow = children.find(child => {
+        if (!child.matches(".row.g-3")) return false;
+        const headings = [...child.querySelectorAll("h5")].map(heading =>
+            heading.textContent.trim()
+        );
+        return headings.some(heading => heading.startsWith("10 Program Terkini")) &&
+            headings.some(heading => heading.startsWith("Program Akan Datang"));
+    });
+    if (!progressCard || !programCardsRow) return null;
+
+    const kpiRows = [];
+    for (const child of children) {
+        if (child === progressCard) break;
+        if (child.matches(".row") && child.querySelector(".card-kpi")) {
+            kpiRows.push(child);
+        }
+    }
+
+    return kpiRows.length
+        ? { kpiRows, progressCard, programCardsRow }
+        : null;
+}
+
+function setBpaUnitDashboardSummaryPlacement(container, page) {
+    const programPage = container.querySelector(
+        '[data-bpa-unit-dashboard-page="program"]'
+    );
+    const participantPage = container.querySelector(
+        '[data-bpa-unit-dashboard-page="peserta"]'
+    );
+    const programContent = programPage?.querySelector(
+        ".bpa-unit-program-dashboard-content"
+    );
+    const transfer = programContent?.bpaDashboardSummaryTransfer;
+    if (page !== "peserta") {
+        transfer?.elements.forEach(({ element, placeholder }) => {
+            if (placeholder.parentNode) {
+                placeholder.replaceWith(element);
+            }
+        });
+        transfer?.groups.forEach(group => group.remove());
+        if (programContent) {
+            programContent.bpaDashboardSummaryTransfer = null;
+        }
+        return;
+    }
+    if (transfer) return;
+
+    const chartStart = participantPage?.querySelector(
+        ".bpa-unit-participant-charts, #chartsSection"
+    );
+    const chartEnd = participantPage?.querySelector(
+        "#uppRecipientChartsSection, .bpa-unit-participant-charts"
+    );
+    if (!programContent || !participantPage || !chartStart || !chartEnd) return;
+
+    const summaryElements = getBpaUnitDashboardSummaryElements(programContent);
+    if (!summaryElements) return;
+    const { kpiRows, progressCard, programCardsRow } = summaryElements;
+
+    const groups = [
+        { elements: kpiRows },
+        { elements: [progressCard, programCardsRow] }
+    ];
+    const elements = groups.flatMap(group => group.elements).map(element => {
+        const placeholder = document.createComment("dashboard summary position");
+        element.before(placeholder);
+        return { element, placeholder };
+    });
+    const groupElements = groups.map(group => {
+        const wrapper = document.createElement("div");
+        wrapper.className = "bpa-unit-program-dashboard-content";
+        if (group.elements.includes(progressCard)) {
+            wrapper.classList.add("mt-3");
+        }
+        group.elements.forEach(element => wrapper.append(element));
+        return wrapper;
+    });
+
+    chartStart.before(groupElements[0]);
+    chartEnd.after(groupElements[1]);
+    programContent.bpaDashboardSummaryTransfer = {
+        elements,
+        groups: groupElements
+    };
+}
+
+function setBpaUnitDashboardPage(
+    container,
+    page,
+    animateTransition = false,
+    animateCharts = true
+) {
+    const activePage = page === "peserta" ? "peserta" : "program";
+    const previousPage = container.querySelector(
+        ".bpa-unit-dashboard-page:not([hidden])"
+    )?.dataset.bpaUnitDashboardPage;
+    const pageChanged = previousPage !== activePage;
+    bpaDashboardActivePage = activePage;
+    setBpaUnitDashboardSummaryPlacement(container, activePage);
+    setBpaUnitDashboardYearOptions(container, activePage);
+    container.querySelectorAll("[data-bpa-unit-dashboard-page]").forEach(section => {
+        section.hidden = section.dataset.bpaUnitDashboardPage !== activePage;
+    });
+    container.querySelectorAll("[data-bpa-unit-dashboard-view]").forEach(button => {
+        const selected = button.dataset.bpaUnitDashboardView === activePage;
+        button.setAttribute(
+            "aria-pressed",
+            String(selected)
+        );
+        button.disabled = selected;
+        button.classList.toggle("is-active", selected);
+    });
+    const uppParticipantFilters = container.querySelector(".bpa-upp-participant-filters");
+    if (uppParticipantFilters) {
+        uppParticipantFilters.hidden = activePage !== "peserta";
+    }
+    const uppParticipantTitle = container.querySelector(".bpa-upp-dashboard-title");
+    if (uppParticipantTitle) {
+        uppParticipantTitle.hidden = activePage !== "peserta";
+    }
+    const uppProgramToolbar = container.querySelector(".bpa-upp-program-toolbar");
+    if (uppProgramToolbar) {
+        uppProgramToolbar.hidden = activePage !== "program";
+    }
+    const uppProgramYearControl = container.querySelector(".bpa-upp-program-year-control");
+    if (uppProgramYearControl) {
+        uppProgramYearControl.hidden = activePage !== "program";
+    }
+
+    const description = container.dataset.dashboardUnit === "UPP"
+        ? null
+        : container.querySelector(".bpa-unit-dashboard-toolbar .small-muted");
+    if (description) {
+        if (!description.dataset.programDescription) {
+            description.dataset.programDescription = description.textContent.trim();
+        }
+        description.textContent = activePage === "program"
+            ? description.dataset.programDescription
+            : `Analisis peserta program ${container.dataset.dashboardUnit}.`;
+    }
+
+    if (container.dataset.dashboardUnit === "UPP" && activePage === "peserta") {
+        if (container.dataset.uppDashboardInitialized === "true") {
+            const participantDataReady =
+                container.dataset.uppParticipantDataReady === "true" ||
+                container.dataset.uppDashboardDataReady === "true";
+            window.setDashboardMode?.(
+                "participants",
+                false,
+                false,
+                participantDataReady
+            );
+        }
+        window.loadUppRecipientDashboardCharts?.();
+        ensureUppProgramContent(container);
+    }
+
+    if (animateTransition && previousPage && previousPage !== activePage) {
+        animateBpaUnitDashboardPageEntry(container, activePage);
+    }
+
+    if (activePage === "peserta" && animateCharts) {
+        window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+                container.querySelectorAll(
+                    '[data-bpa-unit-dashboard-page="peserta"] canvas'
+                ).forEach(canvas => {
+                    const chart = window.Chart?.getChart(canvas);
+                    if (chart) {
+                        chart.resize();
+                        if (pageChanged) {
+                            chart.reset();
+                            chart.update();
+                        } else {
+                            chart.update("none");
+                        }
+                    }
+                });
+            });
+        });
+    }
+}
+
+function setBpaUppChartView(participantPage, view) {
+    const showingParticipants = view !== "penerima";
+    const previousView = participantPage.dataset.uppChartView;
+    const chartsSection = participantPage.querySelector("#chartsSection");
+    const participantLegend = participantPage.querySelector("#uppDashboardLegendSection");
+    const recipientLegend = participantPage.querySelector("#uppRecipientLegendSection");
+    const recipientCharts = participantPage.querySelector("#uppRecipientChartsSection");
+    const recipientLoading = participantPage.querySelector("#uppRecipientChartsLoading");
+    const recipientError = participantPage.querySelector("#uppRecipientChartsError");
+    const chartTools = participantPage.querySelector(".bpa-upp-participant-chart-tools");
+    const chartTitle = chartsSection?.querySelector(".bpa-upp-participant-chart-header h5");
+    const chartDescription = chartsSection?.querySelector(
+        ".bpa-upp-participant-chart-header > div:first-child > span"
+    );
+    const participantBadge = chartTools?.querySelector(
+        ".bpa-unit-chart-count-badge:not(#uppRecipientCountBadge)"
+    );
+    const recipientBadge = participantPage.querySelector("#uppRecipientCountBadge");
+    const recipientBadgeHeader = participantPage.querySelector(
+        "#uppRecipientChartsSection .col-xl-8 .card-header-custom"
+    );
+    const toggleButton = chartTools?.querySelector("[data-upp-chart-view-toggle]");
+    const backButton = chartTools?.querySelector("#programChartBackButton");
+    const dashboard = participantPage.closest(".bpa-shell-page");
+    const unitFilter = dashboard?.querySelector(".bpa-upp-unit-action");
+    const picFilter = dashboard?.querySelector(".bpa-upp-pic-action");
+    const picControl = picFilter?.querySelector(".pic-control");
+    const activeFilter = showingParticipants ? unitFilter : picFilter;
+
+    participantPage.dataset.uppChartView = showingParticipants ? "peserta" : "penerima";
+    if (unitFilter) unitFilter.style.display = showingParticipants ? "" : "none";
+    if (picFilter) picFilter.style.display = showingParticipants ? "none" : "";
+    if (picControl) picControl.style.display = showingParticipants ? "none" : "";
+    if (activeFilter && chartTools && toggleButton) {
+        chartTools.insertBefore(activeFilter, toggleButton);
+    }
+    if (previousView !== participantPage.dataset.uppChartView && activeFilter) {
+        animateBpaProgramListElement(activeFilter, "bpa-upp-mode-control-enter");
+    }
+    if (!showingParticipants && backButton && !backButton.hidden) {
+        backButton.click();
+    }
+
+    if (chartTitle) {
+        chartTitle.textContent = showingParticipants ? "Peserta Program" : "Penerima Bantuan";
+    }
+    if (chartDescription) {
+        chartDescription.textContent = showingParticipants
+            ? "Taburan penyertaan dan bilangan peserta mengikut program."
+            : "Taburan status dan bilangan penerima bantuan mengikut status.";
+    }
+    [
+        ["#pieChartTitle", showingParticipants ? "Taburan Program Peserta" : "Taburan Status Penerima Bantuan"],
+        ["#pieChartDescription", showingParticipants
+            ? "Peratus dan jumlah peserta bagi setiap program."
+            : "Peratus dan jumlah penerima bagi setiap status."],
+        ["#barChartTitle", showingParticipants
+            ? "Bilangan Peserta Mengikut Program"
+            : "Bilangan Penerima Mengikut Status"],
+        ["#barChartDescription", showingParticipants
+            ? "Program dengan nama yang sama digabungkan. Pilih program untuk melihat pecahan mengikut tahun."
+            : "Jumlah penerima bantuan dalam setiap kategori status."],
+        ["#pieCenterLabel", showingParticipants ? "Penyertaan Program" : "Penerima Bantuan"]
+    ].forEach(([selector, text]) => {
+        const element = participantPage.querySelector(selector);
+        if (element) element.textContent = text;
+    });
+    if (toggleButton) {
+        toggleButton.innerHTML = `
+            <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+            <span>${showingParticipants ? "Penerima" : "Peserta"}</span>
+        `;
+        toggleButton.setAttribute(
+            "aria-label",
+            showingParticipants
+                ? "Tukar ke carta penerima bantuan"
+                : "Tukar ke carta peserta program"
+        );
+    }
+
+    if (participantLegend) participantLegend.hidden = !showingParticipants;
+    if (recipientLegend) recipientLegend.hidden = showingParticipants;
+    if (chartsSection) {
+        chartsSection.classList.toggle(
+            "bpa-upp-charts-recipient-view",
+            !showingParticipants
+        );
+    }
+    if (participantBadge) participantBadge.hidden = !showingParticipants;
+    if (recipientLoading) recipientLoading.hidden = showingParticipants;
+    if (recipientError) recipientError.hidden = true;
+
+    if (showingParticipants) {
+        if (recipientCharts) {
+            recipientCharts.hidden = true;
+        }
+        if (recipientBadge && recipientBadgeHeader) {
+            recipientBadgeHeader.append(recipientBadge);
+            recipientBadge.hidden = true;
+        }
+        if (toggleButton && participantBadge && chartTools) {
+            chartTools.insertBefore(toggleButton, participantBadge);
+        }
+        if (recipientCharts) recipientCharts.hidden = true;
+        window.updateUppDashboardChartView?.("peserta");
+        window.animateDashboardLegendContent?.(true);
+        return;
+    }
+
+    if (participantBadge) participantBadge.hidden = true;
+    if (recipientLegend) recipientLegend.hidden = true;
+    if (recipientCharts) {
+        recipientCharts.hidden = false;
+    }
+    if (recipientBadge && chartTools && toggleButton) {
+        chartTools.append(recipientBadge);
+        recipientBadge.hidden = false;
+    }
+    const recipientChartsLoad = window.loadUppRecipientDashboardCharts?.();
+    if (recipientChartsLoad) {
+        recipientChartsLoad.then(loaded => {
+            if (
+                !loaded ||
+                participantPage.dataset.uppChartView !== "penerima"
+            ) {
+                return;
+            }
+            if (recipientCharts) recipientCharts.hidden = true;
+            if (recipientLegend) recipientLegend.hidden = false;
+        });
+    }
+}
+
+function initializeBpaUppDashboardPages(root) {
+    const toolbar = root.querySelector(".bpa-upp-program-toolbar");
+    const programDashboard = root.querySelector("#uppProgramDashboard");
+    const title = root.querySelector(".bpa-upp-dashboard-title");
+    if (!toolbar || !programDashboard || !title) {
+        throw new Error("Kandungan halaman dashboard UPP tidak ditemui.");
+    }
+
+    bpaDashboardActivePage = "peserta";
+    const participantsSelected = true;
+    const switcherToolbar = document.createElement("div");
+    switcherToolbar.className = "bpa-upp-dashboard-page-switcher-toolbar";
+    const participantUnitFilter = title.querySelector(".bpa-upp-unit-action");
+    const participantYearFilter = title.querySelector("#participantYearSelect")
+        ?.closest(".bpa-upp-year-action");
+    if (!participantUnitFilter || !participantYearFilter) {
+        throw new Error("Penapis unit dan tahun peserta UPP tidak ditemui.");
+    }
+    participantUnitFilter.style.display = "";
+    participantYearFilter.style.display = "";
+    const participantFilters = document.createElement("div");
+    participantFilters.className = "bpa-upp-participant-filters";
+    participantFilters.setAttribute("aria-label", "Penapis dashboard UPP");
+    participantFilters.hidden = !participantsSelected;
+    const participantPicFilter = title.querySelector(".bpa-upp-pic-action");
+    participantFilters.append(participantUnitFilter);
+    if (participantPicFilter) {
+        participantFilters.append(participantPicFilter);
+    }
+    participantFilters.append(participantYearFilter);
+    const programLink = document.createElement("a");
+    programLink.className = "bpa-admin-action bpa-admin-action--program";
+    programLink.href = "/bpa/laporan/program_list?unit=UPP";
+    programLink.dataset.appNavigation = "";
+    programLink.setAttribute("aria-label", "Senarai program UPP");
+    programLink.innerHTML = `
+        <span class="bpa-admin-action-icon">
+            <i class="bi bi-file-earmark-text" aria-hidden="true"></i>
+        </span>
+        <span>Program</span>
+    `;
+    participantFilters.append(programLink);
+    const programYearControl = toolbar.querySelector(".bpa-unit-dashboard-year-form");
+    const programTools = programYearControl?.closest(".bpa-unit-dashboard-tools");
+    if (!programYearControl || !programTools) {
+        throw new Error("Penapis tahun program UPP tidak ditemui.");
+    }
+    programYearControl.classList.add("bpa-upp-program-year-control");
+    programYearControl.hidden = participantsSelected;
+    toolbar.hidden = participantsSelected;
+    title.hidden = !participantsSelected;
+    programTools.remove();
+    const titleActions = title.querySelector(".bpa-upp-dashboard-actions");
+    if (titleActions && titleActions.children.length === 0) {
+        titleActions.remove();
+    }
+    switcherToolbar.append(
+        title,
+        toolbar,
+        participantFilters,
+        programYearControl
+    );
+
+    const programPage = document.createElement("section");
+    programPage.className = "bpa-unit-dashboard-page bpa-unit-dashboard-page--program";
+    programPage.dataset.bpaUnitDashboardPage = "program";
+    programPage.setAttribute("aria-label", "Ringkasan program UPP");
+
+    const participantPage = document.createElement("section");
+    participantPage.className = "bpa-unit-dashboard-page bpa-unit-dashboard-page--participants";
+    participantPage.dataset.bpaUnitDashboardPage = "peserta";
+    participantPage.dataset.uppChartView = "peserta";
+    participantPage.setAttribute("aria-label", "Carta peserta dan penerima UPP");
+    participantPage.hidden = true;
+
+    const statsSection = root.querySelector("#statsSection");
+    const chartsSection = root.querySelector("#chartsSection");
+    const recipientChartsLoading = root.querySelector("#uppRecipientChartsLoading");
+    if (recipientChartsLoading) {
+        recipientChartsLoading.hidden = true;
+    }
+    const legendCard = statsSection?.querySelector(".dashboard-legend-card");
+    const legendColumn = legendCard?.closest(".col-xl-4");
+    if (statsSection && chartsSection) {
+        statsSection.hidden = true;
+        chartsSection.classList.remove("mb-4");
+        if (legendColumn) {
+            chartsSection.classList.add("bpa-upp-charts-with-legend");
+            const chartHeader = document.createElement("div");
+            chartHeader.className = "col-12 bpa-upp-participant-chart-header";
+            chartHeader.innerHTML = `
+                <div>
+                    <h5>Peserta Program</h5>
+                    <span>Taburan penyertaan dan bilangan peserta mengikut program.</span>
+                </div>
+                <div class="bpa-upp-participant-chart-tools"></div>
+            `;
+            chartsSection.querySelectorAll(
+                "#pieChartSection .card-header-custom, #barChartSection .card-header-custom"
+            ).forEach(header => {
+                header.classList.add("bpa-upp-chart-panel-header", "visually-hidden");
+            });
+            const chartTools = chartHeader.querySelector(
+                ".bpa-upp-participant-chart-tools"
+            );
+            const chartCountBadge = chartsSection.querySelector(
+                "#barChartSection .bpa-unit-chart-count-badge"
+            );
+            const chartBackButton = chartsSection.querySelector("#programChartBackButton");
+            if (chartBackButton) {
+                chartTools?.append(chartBackButton);
+            }
+            if (chartCountBadge) {
+                chartTools?.append(chartCountBadge);
+            }
+            const chartViewToggle = document.createElement("button");
+            chartViewToggle.type = "button";
+            chartViewToggle.className = "bpa-upp-program-chart-back-button";
+            chartViewToggle.dataset.uppChartViewToggle = "";
+            chartViewToggle.setAttribute("aria-label", "Tukar ke carta penerima bantuan");
+            chartViewToggle.innerHTML = `
+                <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+                <span>Penerima</span>
+            `;
+            chartTools?.append(chartViewToggle);
+            if (chartCountBadge) {
+                chartTools?.insertBefore(chartViewToggle, chartCountBadge);
+            }
+            if (participantUnitFilter) {
+                chartTools?.insertBefore(participantUnitFilter, chartViewToggle);
+            }
+            chartViewToggle.addEventListener("click", () => {
+                setBpaUppChartView(
+                    participantPage,
+                    participantPage.dataset.uppChartView === "peserta"
+                        ? "penerima"
+                        : "peserta"
+                );
+            });
+            const recipientCountBadge = participantPage.querySelector("#uppRecipientCountBadge");
+            const recipientCountBadgeHeader = participantPage.querySelector(
+                "#uppRecipientChartsSection .col-xl-8 .card-header-custom"
+            );
+            if (recipientCountBadge && recipientCountBadgeHeader) {
+                recipientCountBadgeHeader.append(recipientCountBadge);
+            }
+            root.querySelectorAll(
+                "#uppRecipientChartsSection .chart-card .card-header-custom"
+            ).forEach(header => {
+                header.classList.add("bpa-upp-chart-panel-header", "visually-hidden");
+            });
+            chartsSection.prepend(chartHeader);
+
+            const legendSection = document.createElement("section");
+            legendSection.id = "uppDashboardLegendSection";
+            legendSection.className = "row g-3 mt-3 bpa-unit-dashboard-legend-section";
+            legendSection.setAttribute("aria-label", "Legenda carta");
+            legendColumn.className = "col-12";
+            legendSection.append(legendColumn);
+            const chartCard = document.createElement("section");
+            chartCard.className = "mb-4 bpa-unit-participant-charts bpa-unit-combined-chart-card";
+            chartCard.setAttribute("aria-label", "Analisis peserta dan penerima UPP");
+            const chartContent = document.createElement("div");
+            chartContent.className = "bpa-unit-participant-content";
+            chartCard.append(chartContent);
+            chartsSection.classList.add("bpa-unit-participant-chart-panels");
+            chartsSection.replaceWith(chartCard);
+            chartContent.append(chartsSection, legendSection);
+
+            const recipientLegend = root.querySelector("#uppRecipientLegendSection");
+            if (recipientLegend) {
+                recipientLegend.classList.add("bpa-unit-dashboard-legend-section");
+                chartContent.append(recipientLegend);
+            }
+        }
+    }
+
+    programPage.append(programDashboard);
+    [...root.children].forEach(child => participantPage.append(child));
+    root.append(switcherToolbar, programPage, participantPage);
+    root.dataset.dashboardUnit = "UPP";
+
+    setBpaUnitDashboardPage(root, bpaDashboardActivePage, false, false);
+}
+
+async function initializeBpaUnitParticipantCharts(
+    root,
+    unit,
+    year,
+    {
+        participantChartSection = null,
+        participantChartCards = [],
+        participantChartCanvases = [],
+        animateUnitTransition = false
+    } = {}
+) {
+    if (!bpaParticipantChartUnits.has(unit)) return;
+
+    let section = participantChartSection
+        || root.querySelector(".bpa-unit-participant-charts");
+    let dashboardContainer = section?.closest(".container");
+    if (!section) {
+        const progressHeading = [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")]
+            .find(heading => heading.textContent.trim().startsWith("Progress SKU"));
+        const progressCard = progressHeading?.closest(".card");
+        if (!progressCard) {
+            throw new Error(`Bahagian Progress SKU ${unit} tidak ditemui.`);
+        }
+        dashboardContainer = progressCard.closest(".container") || root;
+
+        section = document.createElement("section");
+        section.className = "mb-4 bpa-unit-participant-charts bpa-unit-combined-chart-card";
+        section.setAttribute("aria-label", `Analisis peserta program ${unit}`);
+        section.innerHTML = `
+            <div class="bpa-unit-participant-content">
+                <div class="bpa-upp-participant-chart-header">
+                    <div>
+                        <h5>Peserta Program</h5>
+                        <span>Taburan penyertaan dan bilangan peserta mengikut program.</span>
+                    </div>
+                    <div class="bpa-upp-participant-chart-tools"></div>
+                </div>
+                <div class="row g-3 bpa-unit-participant-chart-panels">
+                    <div id="pieChartSection" class="col-xl-4 d-flex">
+                        <div class="content-card chart-card">
+                            <div class="card-header-custom">
+                                <div>
+                                    <h5 id="pieChartTitle">Taburan Program Peserta</h5>
+                                    <span id="pieChartDescription">Peratus dan jumlah penyertaan bagi setiap program.</span>
+                                </div>
+                            </div>
+                            <div class="pie-wrapper">
+                                <canvas id="pieChart"></canvas>
+                                <div class="pie-center">
+                                    <div id="pieTotal" class="pie-center-number">0</div>
+                                    <div id="pieCenterLabel" class="pie-center-label">Penyertaan Program</div>
+                                </div>
+                            </div>
+                            <div id="pieLegend" class="chart-legend"></div>
+                        </div>
+                    </div>
+                    <div id="barChartSection" class="col-xl-8 d-flex">
+                        <div class="content-card chart-card">
+                            <div class="card-header-custom">
+                                <div>
+                                    <h5 id="barChartTitle">Bilangan Peserta Mengikut Program</h5>
+                                    <span id="barChartDescription">Pilih program untuk melihat pecahan mengikut tahun.</span>
+                                </div>
+                                <button type="button" id="programChartBackButton"
+                                    class="bpa-upp-program-chart-back-button"
+                                    aria-label="Kembali ke semua program" hidden>
+                                    <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                                    Kembali
+                                </button>
+                            </div>
+                            <div class="chart-wrapper">
+                                <canvas id="barChart"></canvas>
+                                <div id="barChartNoData" class="bpa-unit-participant-no-data"
+                                    role="status" hidden>
+                                    Tiada penyertaan program
+                                </div>
+                            </div>
+                            <div id="barLegend" class="chart-legend"></div>
+                        </div>
+                    </div>
+                </div>
+                <div id="dashboardLegendSection" class="row g-3 mt-3 bpa-unit-dashboard-legend-section">
+                    <div class="col-12">
+                        <div class="stat-card dashboard-legend-card" aria-label="Legenda carta program">
+                            <div class="stat-card-header">
+                                <div>
+                                    <div id="dashboardLegendTitle" class="stat-label">PROGRAM</div>
+                                </div>
+                            </div>
+                            <div id="dashboardLegendList" class="dashboard-legend-list" role="list"
+                                aria-label="Program dan jumlah peserta"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    } else if (!dashboardContainer) {
+        const progressHeading = [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")]
+            .find(heading => heading.textContent.trim().startsWith("Progress SKU"));
+        const progressCard = progressHeading?.closest(".card");
+        if (!progressCard) {
+            throw new Error(`Bahagian Progress SKU ${unit} tidak ditemui.`);
+        }
+        dashboardContainer = progressCard.closest(".container") || root;
+    }
+
+    participantChartCards.forEach(({ sectionId, card }) => {
+        card.querySelectorAll(".bpa-upp-chart-panel-header").forEach(header => {
+            header.classList.remove("bpa-upp-chart-panel-header", "visually-hidden");
+        });
+        section.querySelector(`#${sectionId} > .content-card.chart-card`)
+            ?.replaceWith(card);
+    });
+    participantChartCanvases.forEach(canvas => {
+        const replacementCanvas = section.querySelector(`#${canvas.id}`);
+        if (replacementCanvas) replacementCanvas.replaceWith(canvas);
+    });
+    if (participantChartCards.length) {
+        const barWrapper = section.querySelector("#barChartSection .chart-wrapper");
+        if (barWrapper && !barWrapper.querySelector("#barChartNoData")) {
+            const noData = document.createElement("div");
+            noData.id = "barChartNoData";
+            noData.className = "bpa-unit-participant-no-data";
+            noData.setAttribute("role", "status");
+            noData.hidden = true;
+            noData.textContent = "Tiada penyertaan program";
+            barWrapper.append(noData);
+        }
+    }
+
+    try {
+        if (!dashboardContainer) {
+            throw new Error(`Kandungan papan pemuka ${unit} tidak ditemui.`);
+        }
+        const toolbar = dashboardContainer.querySelector(":scope > .bpa-unit-dashboard-toolbar");
+        const navigation = toolbar?.querySelector(".bpa-unit-dashboard-actions");
+        if (!toolbar || !navigation) {
+            throw new Error(`Bar kawalan papan pemuka ${unit} tidak ditemui.`);
+        }
+
+        bpaDashboardActivePage = "peserta";
+        const chartTools = section.querySelector(".bpa-upp-participant-chart-tools");
+        section.querySelectorAll(
+            "#pieChartSection .card-header-custom, #barChartSection .card-header-custom"
+        ).forEach(header => {
+            header.classList.add("bpa-upp-chart-panel-header", "visually-hidden");
+        });
+        [
+            section.querySelector("#programChartBackButton"),
+            section.querySelector("#barChartSection .bpa-unit-chart-count-badge")
+        ].forEach(control => {
+            if (control) chartTools?.append(control);
+        });
+
+        const programPage = document.createElement("section");
+        programPage.className = "bpa-unit-dashboard-page bpa-unit-dashboard-page--program";
+        programPage.dataset.bpaUnitDashboardPage = "program";
+        programPage.setAttribute("aria-label", `Ringkasan program ${unit}`);
+
+        const participantPage = document.createElement("section");
+        participantPage.className = "bpa-unit-dashboard-page bpa-unit-dashboard-page--participants";
+        participantPage.dataset.bpaUnitDashboardPage = "peserta";
+        participantPage.setAttribute("aria-label", `Carta peserta program ${unit}`);
+        participantPage.hidden = true;
+        participantPage.append(section);
+        dashboardContainer.dataset.dashboardUnit = unit;
+
+        [...dashboardContainer.children].forEach(child => {
+            if (child !== toolbar && child !== programPage && child !== participantPage) {
+                programPage.append(child);
+            }
+        });
+        dashboardContainer.append(programPage, participantPage);
+        if (typeof window.initializeUnitDashboardParticipantCharts !== "function") {
+            throw new Error("Carta peserta unit tidak dapat dimulakan.");
+        }
+        const participantYears = await window.initializeUnitDashboardParticipantCharts(
+            section,
+            unit,
+            year,
+            bpaDashboardActivePage === "peserta" ? year : "",
+            animateUnitTransition
+        );
+        const chartsContent = section.querySelector(".bpa-unit-participant-content");
+        const pieCanvas = section.querySelector("#pieChart");
+        const barCanvas = section.querySelector("#barChart");
+        const barNoData = section.querySelector("#barChartNoData");
+        const legendSection = section.querySelector("#dashboardLegendSection");
+        if (!chartsContent || !pieCanvas || !barCanvas || !barNoData || !legendSection) {
+            throw new Error("Keadaan data carta peserta unit tidak lengkap.");
+        }
+        chartsContent.hidden = false;
+        pieCanvas.hidden = false;
+        barCanvas.hidden = !participantYears.hasParticipantData;
+        barNoData.hidden = participantYears.hasParticipantData;
+        legendSection.hidden = !participantYears.hasParticipantData;
+        section.setAttribute("aria-label", `Analisis peserta program ${unit}`);
+        const yearSelect = dashboardContainer.querySelector("#bpa-unit-dashboard-year");
+        if (yearSelect) {
+            yearSelect.dataset.participantYears = JSON.stringify(
+                participantYears.availableYears
+            );
+            bpaParticipantDashboardYear = participantYears.selectedYear;
+        }
+        setBpaUnitDashboardPage(
+            dashboardContainer,
+            bpaDashboardActivePage,
+            false,
+            !animateUnitTransition
+        );
+        if (animateUnitTransition && participantYears.hasParticipantData) {
+            await new Promise(resolve => window.requestAnimationFrame(resolve));
+            if (typeof window.updateUnitDashboardParticipantYear !== "function") {
+                throw new Error("Peralihan carta peserta unit tidak dapat dimulakan.");
+            }
+            window.updateUnitDashboardParticipantYear(unit, participantYears.selectedYear);
+        }
+        animateBpaDashboardParticipantCards(dashboardContainer);
+        window.animateDashboardLegendContent?.(true);
+    } catch (error) {
+        console.error(`Unit participant charts error (${unit}):`, error);
+        const alert = document.createElement("div");
+        alert.className = "alert alert-danger mb-0";
+        alert.setAttribute("role", "alert");
+        alert.textContent = error.message || "Carta peserta unit gagal dimuatkan.";
+        if (section.parentElement) {
+            section.replaceWith(alert);
+        } else {
+            root.append(alert);
+        }
+    }
+}
+
 let bpaDashboardYearController = null;
 let uppDashboardContentController = null;
-let cancelBpaDashboardChartExit = null;
 
 function updateBpaDashboardUnitChart(root, incoming) {
     const canvas = root.querySelector("#unitChart");
@@ -1893,91 +2868,6 @@ function animateBpaDashboardStatusChart(root, incoming) {
     chart.update();
 }
 
-function animateBpaDashboardPieChartOut(root) {
-    const charts = [...root.querySelectorAll("#unitChart")]
-        .map(canvas => window.Chart?.getChart(canvas))
-        .filter(chart => chart && chart.data.datasets.some(dataset =>
-            Array.isArray(dataset.data) && dataset.data.some(value => Number(value) !== 0)
-        ));
-    if (
-        !charts.length ||
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-        return Promise.resolve();
-    }
-
-    const originals = charts.map(chart => ({
-        animation: chart.options.animation,
-        datasets: chart.data.datasets.map(dataset =>
-            Array.isArray(dataset.data) ? [...dataset.data] : dataset.data
-        )
-    }));
-    const maxDuration = Math.max(...originals.map(({ animation }) =>
-        Number.isFinite(animation?.duration) ? animation.duration : 1100
-    ));
-
-    return new Promise((resolve, reject) => {
-        const completed = new Set();
-        let finished = false;
-        const timeoutId = window.setTimeout(() => finish(false), maxDuration + 250);
-        const finish = restore => {
-            if (finished) return;
-            finished = true;
-            window.clearTimeout(timeoutId);
-            if (cancelBpaDashboardChartExit === cancel) {
-                cancelBpaDashboardChartExit = null;
-            }
-
-            charts.forEach((chart, chartIndex) => {
-                if (window.Chart.getChart(chart.canvas) !== chart) return;
-                chart.options.animation = originals[chartIndex].animation;
-                if (!restore) return;
-
-                chart.stop();
-                chart.data.datasets.forEach((dataset, datasetIndex) => {
-                    dataset.data = originals[chartIndex].datasets[datasetIndex];
-                });
-                chart.update("none");
-            });
-            resolve();
-        };
-        const cancel = () => finish(true);
-        cancelBpaDashboardChartExit = cancel;
-
-        try {
-            charts.forEach((chart, chartIndex) => {
-                const originalAnimation = originals[chartIndex].animation;
-                const originalOnComplete = originalAnimation?.onComplete;
-                chart.options.animation = {
-                    ...originalAnimation,
-                    duration: Number.isFinite(originalAnimation?.duration)
-                        ? originalAnimation.duration
-                        : 1100,
-                    onComplete: function (...args) {
-                        try {
-                            if (typeof originalOnComplete === "function") {
-                                originalOnComplete.apply(this, args);
-                            }
-                        } finally {
-                            completed.add(chart);
-                            if (completed.size === charts.length) finish(false);
-                        }
-                    }
-                };
-                chart.data.datasets.forEach(dataset => {
-                    if (Array.isArray(dataset.data)) {
-                        dataset.data = dataset.data.map(() => 0);
-                    }
-                });
-                chart.update();
-            });
-        } catch (error) {
-            finish(true);
-            reject(error);
-        }
-    });
-}
-
 async function updateUppDashboardContentYear(root, year) {
     const dashboard = root.querySelector("#uppProgramDashboard");
     const yearSelect = root.querySelector("#bpa-unit-dashboard-year");
@@ -2018,7 +2908,7 @@ async function updateUppDashboardContentYear(root, year) {
         const incoming = document.createElement("div");
         incoming.innerHTML = result.html;
         const content = incoming.querySelector(
-            '.upp-dashboard-program-content[data-dashboard-unit="UPP"]'
+            '.bpa-unit-program-dashboard-content[data-dashboard-unit="UPP"]'
         );
         if (!content) {
             throw new Error("Kandungan tahun baharu dashboard UPP tidak ditemui.");
@@ -2061,6 +2951,7 @@ async function updateUppDashboardContentYear(root, year) {
         yearSelect.value = String(selectedYear);
         yearSelect.dataset.currentYear = String(selectedYear);
         yearSelect.dataset.availableYears = JSON.stringify(availableYears);
+        root.dataset.uppProgramDataYear = String(selectedYear);
 
         const currentUrl = new URL(window.location.href);
         currentUrl.searchParams.set("tahun", String(selectedYear));
@@ -2073,13 +2964,81 @@ async function updateUppDashboardContentYear(root, year) {
         alert.setAttribute("role", "alert");
         alert.dataset.uppDashboardYearError = "";
         alert.textContent = error.message || "Ringkasan program UPP gagal dimuatkan.";
-        root.querySelector(".bpa-upp-program-toolbar")?.after(alert);
+        root.querySelector(".bpa-upp-dashboard-page-switcher-toolbar")?.after(alert);
     } finally {
         if (uppDashboardContentController === controller) {
             uppDashboardContentController = null;
             dashboard.removeAttribute("aria-busy");
         }
     }
+}
+
+function updateBpaUnitDashboardYearInPlace(
+    root,
+    incoming,
+    unit,
+    year,
+    previousNumbers,
+    signal
+) {
+    const incomingProgramContent = incoming.querySelector(
+        ".bpa-unit-program-dashboard-content"
+    );
+    const programContent = root.querySelector(
+        ".bpa-unit-dashboard-page--program .bpa-unit-program-dashboard-content"
+    );
+    const transfer = programContent?.bpaDashboardSummaryTransfer;
+    const summaryElements = getBpaUnitDashboardSummaryElements(incomingProgramContent);
+    if (!programContent || !transfer || !summaryElements) {
+        throw new Error("Ringkasan tahun papan pemuka unit tidak lengkap.");
+    }
+
+    const incomingElements = [
+        ...summaryElements.kpiRows,
+        summaryElements.progressCard,
+        summaryElements.programCardsRow
+    ];
+    if (incomingElements.length !== transfer.elements.length) {
+        throw new Error("Struktur ringkasan tahun papan pemuka unit tidak sepadan.");
+    }
+
+    transfer.elements.forEach((entry, index) => {
+        const replacement = incomingElements[index].cloneNode(true);
+        entry.element.replaceWith(replacement);
+        entry.element = replacement;
+    });
+    ["data-dashboard-unit", "data-dashboard-year"].forEach(attribute => {
+        if (incomingProgramContent.hasAttribute(attribute)) {
+            programContent.setAttribute(
+                attribute,
+                incomingProgramContent.getAttribute(attribute)
+            );
+        } else {
+            programContent.removeAttribute(attribute);
+        }
+    });
+
+    if (signal.aborted || !root.isConnected) return;
+    window.updateUnitDashboardParticipantYear(unit, String(year));
+    animateBpaDashboardKpiNumbers(
+        root,
+        undefined,
+        undefined,
+        previousNumbers,
+        { smoothMissingValues: true }
+    );
+    animateBpaDashboardYearSections(root);
+    bpaDashboardProgramYear = String(year);
+    bpaParticipantDashboardYear = String(year);
+    [...(bpaDashboardCache?.keys() || [])].forEach(key => {
+        if (String(key).startsWith(`${unit}:`)) {
+            bpaDashboardCache.delete(key);
+        }
+    });
+
+    const url = new URL(window.location.href);
+    url.searchParams.delete("tahun");
+    window.history.replaceState(window.history.state, "", url.href);
 }
 
 async function updateBpaDashboardYear(year) {
@@ -2103,7 +3062,6 @@ async function updateBpaDashboardYear(year) {
         .map(element => element.textContent);
 
     bpaDashboardYearController?.abort();
-    cancelBpaDashboardChartExit?.();
     const controller = new AbortController();
     bpaDashboardYearController = controller;
     root.setAttribute("aria-busy", "true");
@@ -2127,6 +3085,23 @@ async function updateBpaDashboardYear(year) {
             throw new Error("Kandungan dashboard tahun baharu tidak ditemui.");
         }
         if (controller.signal.aborted) return;
+
+        if (
+            unit !== "BPA" &&
+            unit !== "UPP" &&
+            bpaParticipantChartUnits.has(unit) &&
+            bpaDashboardActivePage === "peserta"
+        ) {
+            updateBpaUnitDashboardYearInPlace(
+                root,
+                incoming,
+                unit,
+                year,
+                previousNumbers,
+                controller.signal
+            );
+            return;
+        }
 
         let updatedBpaSkuDashboard = null;
         if (unit === "BPA") {
@@ -2158,7 +3133,6 @@ async function updateBpaDashboardYear(year) {
             await new Promise(resolve => window.requestAnimationFrame(resolve));
             if (controller.signal.aborted || !root.isConnected) return;
             animateBpaDashboardStatusChart(root, incoming);
-            await animateBpaDashboardPieChartOut(root);
             updateBpaDashboardUnitChart(root, incoming);
             await numberAnimation;
         }
@@ -2194,7 +3168,7 @@ async function updateBpaDashboardYear(year) {
         });
 
         const url = new URL(window.location.href);
-        url.searchParams.set("tahun", String(year));
+        url.searchParams.delete("tahun");
         if (unit !== "BPA") {
             url.searchParams.set("unit", unit);
         } else {
@@ -2209,6 +3183,10 @@ async function updateBpaDashboardYear(year) {
             }
         });
         initializeCustomSelects();
+        if (unit !== "BPA" && unit !== "UPP") {
+            await initializeBpaUnitParticipantCharts(root, unit, String(year));
+            setBpaUnitDashboardYearOptions(root, "peserta");
+        }
         if (unit !== "BPA") {
             animateBpaDashboardKpiNumbers(
                 root,
@@ -2243,7 +3221,7 @@ async function loadBpaDashboard(unit, year) {
         ? window.appUrl("/upp-dashboard")
         : unit === "BPA"
         ? window.appUrl(`/bpa/dashboard?unit=BPA&tahun=${encodeURIComponent(year)}`)
-        : window.appUrl(`/bpa/${unit.toLowerCase()}/dashboard?tahun=${encodeURIComponent(year)}`);
+        : window.appUrl(`/bpa/dashboard?unit=${encodeURIComponent(unit)}&tahun=${encodeURIComponent(year)}`);
     const response = await fetch(url, {
         headers: { "X-BPA-DASHBOARD-UNIT": unit }
     });
@@ -2271,19 +3249,201 @@ async function loadBpaDashboard(unit, year) {
     return result;
 }
 
+async function loadBpaUppDashboardContent(year) {
+    const url = window.appUrl(
+        `/api/bpa/upp/dashboard-content?tahun=${encodeURIComponent(year)}`
+    );
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(`Kandungan program dashboard UPP gagal dimuatkan (HTTP ${response.status}).`);
+    }
+
+    const content = await response.json();
+    if (!content.success || typeof content.html !== "string") {
+        throw new Error(content.error || "Kandungan program dashboard UPP tidak sah.");
+    }
+    return content;
+}
+
+function ensureUppDashboardData(root, mode) {
+    const fullDataReady = root.dataset.uppDashboardDataReady === "true";
+    const requestedModeReady = mode === "participants"
+        ? root.dataset.uppParticipantDataReady === "true" || fullDataReady
+        : fullDataReady;
+    if (requestedModeReady) {
+        window.setDashboardMode?.(mode, true);
+        return Promise.resolve(true);
+    }
+    if (root.uppDashboardDataPromise) return root.uppDashboardDataPromise;
+
+    const promise = (async () => {
+        root.setAttribute("aria-busy", "true");
+        root.querySelector("[data-upp-chart-load-error]")?.remove();
+
+        try {
+            if (typeof window.initializeDashboard !== "function") {
+                throw new Error("Dashboard peserta UPP tidak dapat dimulakan.");
+            }
+            const resetToDefault =
+                root.dataset.uppParticipantDataReady !== "true" &&
+                root.dataset.uppDashboardDataReady !== "true";
+            const participantOnly =
+                mode === "participants" &&
+                root.dataset.uppDashboardDataReady !== "true";
+            const loaded = await window.initializeDashboard(
+                true,
+                resetToDefault,
+                true,
+                { initialMode: mode, participantOnly }
+            );
+            if (!loaded) return false;
+            window.setDashboardMode?.(mode, true);
+            return true;
+        } catch (error) {
+            console.error("UPP dashboard data error:", error);
+            const alert = document.createElement("div");
+            alert.className = "alert alert-danger mb-3";
+            alert.setAttribute("role", "alert");
+            alert.dataset.uppChartLoadError = "";
+            alert.textContent = error.message || "Carta dashboard UPP gagal dimuatkan.";
+            root.querySelector("#chartsSection")?.before(alert);
+            return false;
+        } finally {
+            root.removeAttribute("aria-busy");
+        }
+    })();
+    root.uppDashboardDataPromise = promise;
+    const clearPromise = () => {
+        if (root.uppDashboardDataPromise === promise) {
+            root.uppDashboardDataPromise = null;
+        }
+    };
+    promise.then(clearPromise, clearPromise);
+    return promise;
+}
+
+function ensureUppProgramContent(root) {
+    const dashboard = root.querySelector("#uppProgramDashboard");
+    const yearSelect = root.querySelector("#bpa-unit-dashboard-year");
+    const subtitle = root.querySelector(".bpa-upp-program-toolbar .small-muted");
+    if (!dashboard || !yearSelect || !subtitle) {
+        console.error("UPP program content controls are missing.");
+        return Promise.resolve(false);
+    }
+    const year = yearSelect.value || String(new Date().getFullYear());
+    if (root.dataset.uppProgramDataYear === year) return Promise.resolve(true);
+    if (root.uppProgramContentPromise) return root.uppProgramContentPromise;
+
+    const promise = (async () => {
+        root.querySelectorAll("[data-upp-program-load-error]").forEach(alert => {
+            alert.remove();
+        });
+        dashboard.setAttribute("aria-busy", "true");
+        yearSelect.disabled = true;
+        dashboard.innerHTML = `
+            <div class="dashboard-loading-state" role="status" aria-live="polite">
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                Memuatkan ringkasan program UPP...
+            </div>
+        `;
+        try {
+            const content = await loadBpaUppDashboardContent(year);
+            const selectedYear = Number(content.year);
+            if (
+                !content.success ||
+                typeof content.html !== "string" ||
+                !Number.isInteger(selectedYear) ||
+                selectedYear <= 0
+            ) {
+                throw new Error(content.error || "Kandungan program dashboard UPP tidak sah.");
+            }
+            if (!root.isConnected || root.dataset.dashboardUnit !== "UPP") {
+                return false;
+            }
+
+            const incoming = document.createElement("div");
+            incoming.innerHTML = content.html;
+            const programContent = incoming.querySelector(
+                '.bpa-unit-program-dashboard-content[data-dashboard-unit="UPP"]'
+            );
+            if (!programContent) {
+                throw new Error("Kandungan program dashboard UPP tidak ditemui.");
+            }
+            const numberSelector = ".card-kpi .kpi-number, .card-kpi .kpi-sub-number";
+            const previousNumbers = [...dashboard.querySelectorAll(numberSelector)]
+                .map(element => element.textContent);
+            dashboard.replaceChildren(programContent);
+            if (bpaDashboardActivePage === "peserta") {
+                setBpaUnitDashboardSummaryPlacement(root, "peserta");
+            }
+            subtitle.textContent = `Ringkasan program + progress SKU UPP (${selectedYear})`;
+
+            const availableYears = Array.isArray(content.availableYears)
+                ? content.availableYears
+                    .map(Number)
+                    .filter(value => Number.isInteger(value) && value > 0)
+                : [];
+            if (!availableYears.includes(selectedYear)) availableYears.push(selectedYear);
+            availableYears.sort((a, b) => b - a);
+            yearSelect.replaceChildren(...availableYears.map(availableYear => {
+                const option = document.createElement("option");
+                option.value = String(availableYear);
+                option.textContent = String(availableYear);
+                return option;
+            }));
+            yearSelect.value = String(selectedYear);
+            yearSelect.dataset.currentYear = String(selectedYear);
+            yearSelect.dataset.availableYears = JSON.stringify(availableYears);
+            root.dataset.uppProgramDataYear = String(selectedYear);
+            animateBpaDashboardKpiNumbers(
+                dashboard,
+                numberSelector,
+                undefined,
+                previousNumbers,
+                { smoothMissingValues: true }
+            );
+            return true;
+        } catch (error) {
+            console.error("UPP program content error:", error);
+            const alert = document.createElement("div");
+            alert.className = "alert alert-danger mb-0";
+            alert.setAttribute("role", "alert");
+            alert.dataset.uppProgramLoadError = "";
+            alert.textContent = error.message || "Ringkasan program UPP gagal dimuatkan.";
+            dashboard.replaceChildren(alert.cloneNode(true));
+            root.querySelector('[data-bpa-unit-dashboard-page="peserta"]:not([hidden])')
+                ?.append(alert);
+            return false;
+        } finally {
+            dashboard.removeAttribute("aria-busy");
+            yearSelect.disabled = false;
+        }
+    })();
+    root.uppProgramContentPromise = promise;
+    const clearPromise = () => {
+        if (root.uppProgramContentPromise === promise) {
+            root.uppProgramContentPromise = null;
+        }
+    };
+    promise.then(clearPromise, clearPromise);
+    return promise;
+}
+
 function animateBpaDashboardKpiNumbers(
     root,
     selector = ".card-kpi .kpi-number, .kpi-row .kpi-number, .kpi-sub-number, " +
         ".summary-number, .pie-center-number",
     durationOverride,
     startValues,
-    { smoothMissingValues = false } = {}
+    { smoothMissingValues = false, includeUnitChartNumbers = false } = {}
 ) {
     const duration = Number.isFinite(durationOverride)
         ? durationOverride
         : window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 450 : 800;
     const animations = [];
     root.querySelectorAll(selector).forEach((element, index) => {
+        if (!includeUnitChartNumbers && element.closest(".bpa-unit-participant-charts")) return;
+
         const target = element.textContent;
         const start = startValues?.[index];
         const numericPattern = /^([^0-9-]*)(-?\d[\d,]*(?:\.\d+)?)([^0-9]*)$/;
@@ -2407,6 +3567,21 @@ function animateBpaDashboardSections(root, { skipKpiSections = false } = {}) {
         };
         section.addEventListener("animationend", finishTransition);
     });
+    if (skipKpiSections) {
+        animateDashboardEntryElements(getBpaUnitProgramDashboardCards(root));
+    }
+}
+
+function getBpaUnitProgramDashboardCards(root) {
+    const dashboard = root.querySelector(".bpa-unit-program-dashboard-content");
+    if (!dashboard) return [];
+
+    return [
+        ...dashboard.querySelectorAll(
+            ":scope > .card.shadow-sm.border-0.mb-3, " +
+            ":scope > .row.g-3:not(.mb-3) > [class*=\"col-\"] > .card"
+        )
+    ];
 }
 
 function animateBpaDashboardYearSections(root) {
@@ -2429,53 +3604,55 @@ function getBpaDashboardYearSections(root) {
         .filter(Boolean);
 }
 
-function animateUppDashboardElements(elements) {
-    const targets = elements.filter(element => element.getClientRects().length > 0);
+function animateDashboardEntryElements(elements) {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    targets.forEach((element, index) => {
-        const animation = element.animate(
-            [
-                { opacity: 0, translate: "0 12px" },
-                { opacity: 1, translate: "0 0" }
-            ],
-            {
-                duration: reducedMotion ? 250 : 750,
-                delay: index * 55,
-                easing: "cubic-bezier(.2, .75, .25, 1)",
-                fill: "both"
-            }
-        );
-        animation.addEventListener("finish", () => animation.cancel(), { once: true });
-    });
+    [...new Set(elements)]
+        .filter(element => element?.getClientRects().length > 0)
+        .forEach((element, index) => {
+            const animation = element.animate(
+                [
+                    { opacity: 0, transform: "translateY(12px)" },
+                    { opacity: 1, transform: "translateY(0)" }
+                ],
+                {
+                    duration: reducedMotion ? 250 : 750,
+                    delay: index * 55,
+                    easing: "cubic-bezier(.2, .75, .25, 1)",
+                    fill: "both"
+                }
+            );
+            animation.addEventListener("finish", () => animation.cancel(), { once: true });
+        });
 }
 
-function animateUppDashboardSections(root) {
-    const title = root.querySelector(".bpa-upp-dashboard-title");
-    const titleCopy = title?.querySelector(".bpa-upp-dashboard-title-copy");
-    const titleActions = [...(title?.querySelectorAll(":scope > .bpa-upp-dashboard-actions > .bpa-admin-action") || [])];
-    const sections = [...root.children].filter(
-        section => section !== title &&
-            section.id !== "chartsSection" &&
-            section.id !== "statsSection"
+function animateBpaDashboardParticipantCards(root) {
+    const participantPage = root.querySelector(
+        '[data-bpa-unit-dashboard-page="peserta"]'
     );
-    const statCards = [...root.querySelectorAll(
-        "#statsSection .stat-card:not(.dashboard-legend-card)"
-    )].filter(card => card.getClientRects().length > 0);
-    const legendCard = root.querySelector("#statsSection .dashboard-legend-card");
-    const chartCards = [...root.querySelectorAll("#chartsSection .chart-card")]
-        .filter(card => card.getClientRects().length > 0);
-    const visible = elements =>
-        [...elements].filter(element => element.getClientRects().length > 0);
-    const targets = [
-        ...(titleCopy && titleCopy.getClientRects().length > 0 ? [titleCopy] : []),
-        ...visible(titleActions),
-        ...statCards,
-        ...(legendCard && legendCard.getClientRects().length > 0 ? [legendCard] : []),
-        ...chartCards,
-        ...visible(sections)
+    if (!participantPage) return;
+
+    animateDashboardEntryElements(
+        [...participantPage.querySelectorAll(".chart-card, .dashboard-legend-card")]
+            .filter(card => !card.querySelector("#pieChart"))
+    );
+}
+
+function animateUppDashboardEntry(root) {
+    const toolbar = root.querySelector(".bpa-upp-dashboard-page-switcher-toolbar");
+    const programDashboard = root.querySelector("#uppProgramDashboard");
+    const participantPage = root.querySelector(
+        '[data-bpa-unit-dashboard-page="peserta"]'
+    );
+    if (!toolbar || !programDashboard || !participantPage) return;
+
+    const programCards = [
+        ...programDashboard.querySelectorAll(".card-kpi"),
+        ...programDashboard.querySelectorAll(
+            ".bpa-unit-program-dashboard-content > .card.shadow-sm.border-0.mb-3, " +
+            ".bpa-unit-program-dashboard-content > .row.g-3:not(.mb-3) > [class*=\"col-\"] > .card"
+        )
     ];
-    animateUppDashboardElements(targets);
+    animateDashboardEntryElements([toolbar, ...programCards]);
 }
 
 function animateUppPieChart(root) {
@@ -2576,22 +3753,7 @@ function animateBpaDashboardEntry(
         );
     }
 
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    [...new Set(targets)].forEach((element, index) => {
-        const animation = element.animate(
-            [
-                { opacity: 0, transform: "translateY(12px)" },
-                { opacity: 1, transform: "translateY(0)" }
-            ],
-            {
-                duration: reducedMotion ? 250 : 750,
-                delay: index * 55,
-                easing: "cubic-bezier(.2, .75, .25, 1)",
-                fill: "both"
-            }
-        );
-        animation.addEventListener("finish", () => animation.cancel(), { once: true });
-    });
+    animateDashboardEntryElements(targets);
 }
 
 function animatePageEntry(root) {
@@ -2686,11 +3848,16 @@ function animatePageEntry(root) {
 async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {}) {
     const card = bpaDashboardCards.find(item => item.id === unit);
     if (!card || !toolbar.isConnected || !root.isConnected) return;
-    uppDashboardContentController?.abort();
     const previousUnit = root.dataset.dashboardUnit || "BPA";
+    if (previousUnit === unit) return;
+    bpaDashboardActivePage = unit === "BPA" ? "program" : "peserta";
+    uppDashboardContentController?.abort();
     const kpiNumberSelector =
         ".card-kpi .kpi-number, .kpi-row .kpi-number, .kpi-sub-number, " +
         ".summary-number, .pie-center-number";
+    const unitProgramKpiNumberSelector =
+        ".bpa-unit-program-dashboard-content .card-kpi .kpi-number, " +
+        ".bpa-unit-program-dashboard-content .card-kpi .kpi-sub-number";
     const hasMatchingKpiLayout =
         previousUnit !== "BPA" &&
         previousUnit !== "UPP" &&
@@ -2699,24 +3866,45 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
     const previousKpiNumbers = hasMatchingKpiLayout
         ? [...root.querySelectorAll(kpiNumberSelector)].map(element => element.textContent)
         : undefined;
-    const requestedYear = resetYear
-        ? String(new Date().getFullYear())
-        : new URL(window.location.href).searchParams.get("tahun")
-            || String(new Date().getFullYear());
-    const isNonBpaUnitTransition =
-        previousUnit !== unit &&
-        previousUnit !== "BPA" &&
-        previousUnit !== "UPP" &&
+    const isUppToUnitTransition =
+        previousUnit === "UPP" &&
         unit !== "BPA" &&
         unit !== "UPP";
+    const isUnitToUnitTransition =
+        previousUnit !== unit &&
+        previousUnit !== "BPA" &&
+        unit !== "BPA";
+    const previousChartNumbers =
+        isUnitToUnitTransition && unit === "UPP"
+            ? [...root.querySelectorAll(
+                ".bpa-unit-combined-chart-card .bpa-unit-chart-count-badge:not(#uppRecipientCountBadge), " +
+                ".bpa-unit-combined-chart-card #pieTotal"
+            )].map(element => element.textContent)
+            : undefined;
+    const hasMatchingProgramKpiLayout =
+        previousUnit !== "BPA" &&
+        unit !== "BPA" &&
+        (previousUnit !== "UPP" || bpaDashboardActivePage === "program") &&
+        (unit !== "UPP" || isUnitToUnitTransition);
+    const previousProgramKpiNumbers = hasMatchingProgramKpiLayout
+        ? [...root.querySelectorAll(unitProgramKpiNumberSelector)]
+            .map(element => element.textContent)
+        : undefined;
+    const requestedYear = resetYear
+        ? String(new Date().getFullYear())
+        : bpaDashboardActivePage === "program"
+            ? bpaDashboardProgramYear || String(new Date().getFullYear())
+            : bpaParticipantDashboardYear ||
+                new URL(window.location.href).searchParams.get("tahun")
+                || String(new Date().getFullYear());
     const isNonUppUnitTransition =
         previousUnit !== unit && previousUnit !== "UPP" && unit !== "UPP";
     const isBpaUnitEntryTransition = previousUnit !== "BPA" && unit === "BPA";
-    const isBpaOrUppToUnitEntryTransition =
-        (previousUnit === "BPA" || previousUnit === "UPP") &&
+    const isBpaToUnitEntryTransition =
+        previousUnit === "BPA" &&
         unit !== "BPA" &&
         unit !== "UPP";
-    toolbar.classList.toggle("bpa-dashboard-selector--instant-unit-switch", isNonBpaUnitTransition);
+    toolbar.classList.toggle("bpa-dashboard-selector--instant-unit-switch", isUnitToUnitTransition);
 
     toolbar.querySelectorAll("[data-bpa-dashboard-unit]").forEach(button => {
         button.setAttribute("aria-pressed", String(button.dataset.bpaDashboardUnit === unit));
@@ -2724,10 +3912,80 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
     });
 
     try {
-        const result = await loadBpaDashboard(unit, requestedYear);
+        const loadUppProgramContent = unit === "UPP";
+        const [result, uppContent] = await Promise.all([
+            loadBpaDashboard(unit, requestedYear),
+            loadUppProgramContent
+                ? loadBpaUppDashboardContent(requestedYear)
+                : Promise.resolve(null)
+        ]);
+        const participantChartSection =
+            isUnitToUnitTransition &&
+            previousUnit !== "UPP" &&
+            unit !== "UPP" &&
+            bpaDashboardActivePage === "peserta"
+                ? root.querySelector(".bpa-unit-dashboard-page--participants .bpa-unit-participant-charts")
+                : null;
+        participantChartSection?.remove();
+        if (previousUnit === "UPP" && isUnitToUnitTransition) {
+            const recipientCountBadge = root.querySelector("#uppRecipientCountBadge");
+            const recipientBadgeHeader = root.querySelector(
+                "#uppRecipientChartsSection .col-xl-8 .card-header-custom"
+            );
+            if (recipientCountBadge && recipientBadgeHeader) {
+                recipientBadgeHeader.append(recipientCountBadge);
+            }
+            const chartTools = root.querySelector(
+                "#chartsSection .bpa-upp-participant-chart-tools"
+            );
+            const barChartHeader = root.querySelector(
+                "#barChartSection .card-header-custom"
+            );
+            if (chartTools && barChartHeader) {
+                chartTools.querySelector("[data-upp-chart-view-toggle]")?.remove();
+                chartTools.querySelector(
+                    ".bpa-unit-chart-count-badge:not(#uppRecipientCountBadge)"
+                )?.removeAttribute("hidden");
+                chartTools.querySelectorAll(
+                    ".bpa-unit-chart-count-badge:not(#uppRecipientCountBadge), #programChartBackButton"
+                ).forEach(control => barChartHeader.append(control));
+            }
+        }
+        const participantChartCards =
+            previousUnit === "UPP" &&
+            isUnitToUnitTransition &&
+            bpaDashboardActivePage === "peserta"
+                ? ["pieChartSection", "barChartSection"]
+                    .map(sectionId => ({
+                        sectionId,
+                        card: root.querySelector(
+                            `#${sectionId} > .content-card.chart-card`
+                        )
+                    }))
+                    .filter(entry => entry.card)
+                : [];
+        participantChartCards.forEach(({ card }) => card.remove());
+        const participantChartCanvases =
+            bpaDashboardActivePage === "peserta" &&
+            isUnitToUnitTransition &&
+            (previousUnit === "UPP" || unit === "UPP")
+                ? [...root.querySelectorAll(
+                    ".bpa-unit-dashboard-page--participants #pieChart, " +
+                    ".bpa-unit-dashboard-page--participants #barChart"
+                )]
+                : [];
+        if (participantChartCards.length === 2) {
+            participantChartCanvases.length = 0;
+        } else if (previousUnit === "UPP") {
+            participantChartCanvases.push(
+                ...root.querySelectorAll("#chartsSection #pieChart, #chartsSection #barChart")
+            );
+        }
+        participantChartCanvases.forEach(canvas => canvas.remove());
 
         Object.values(window.Chart?.instances || {}).forEach(chart => {
-            const canvas = chart.canvas;
+            const canvas = chart?.canvas;
+            if (!canvas) return;
             if (
                 root.contains(canvas) ||
                 canvas.id === "unitChart" ||
@@ -2740,12 +3998,39 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
         removeBpaPageStyles();
         result.styles.forEach(style => document.head.append(style.cloneNode(true)));
         root.innerHTML = result.markup;
+        if (unit === "UPP") {
+            participantChartCanvases.forEach(canvas => {
+                const replacementCanvas = root.querySelector(`#${canvas.id}`);
+                if (replacementCanvas) {
+                    canvas.hidden = false;
+                    replacementCanvas.replaceWith(canvas);
+                }
+            });
+        }
         resetCustomSelects(root);
         root.dataset.dashboardUnit = unit;
+        if (
+            unit === "UPP" &&
+            isUnitToUnitTransition &&
+            bpaDashboardActivePage === "peserta"
+        ) {
+            root.dataset.suppressChartHeaderTransition = "true";
+        }
+        if (unit !== "UPP") {
+            delete root.dataset.uppDashboardInitialized;
+            delete root.dataset.uppParticipantDataReady;
+            delete root.dataset.uppDashboardDataReady;
+            delete root.dataset.uppProgramDataYear;
+        }
         root.classList.toggle("dashboard-page", unit === "UPP");
         root.classList.remove("bpa-upp-dashboard-no-preload");
         root.classList.toggle("bpa-upp-dashboard-preloading", unit === "UPP");
         root.classList.toggle("bpa-dashboard-content", unit !== "UPP");
+        if (unit === "UPP") {
+            root.classList.remove("dashboard-data-pending");
+            root.querySelector("#statsSection")?.setAttribute("hidden", "");
+            root.querySelector("#chartsSection")?.setAttribute("hidden", "");
+        }
         const dashboardTitle = `Dashboard ${unit}`;
         const pageTitle = document.getElementById("pageTitle");
         if (pageTitle) {
@@ -2755,14 +4040,29 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
         }
         document.title = dashboardTitle;
         initializeCustomSelects();
-        if (isBpaUnitEntryTransition || isBpaOrUppToUnitEntryTransition) {
+        if (isBpaUnitEntryTransition || isBpaToUnitEntryTransition) {
             animateBpaDashboardEntry(root, {
                 includeSelector: false,
                 kpiStartValues: previousKpiNumbers,
                 smoothMissingKpiValues: true
             });
         } else {
-            if (previousUnit !== unit && unit !== "UPP") {
+            if (isUppToUnitTransition && previousProgramKpiNumbers) {
+                animateBpaDashboardKpiNumbers(
+                    root,
+                    unitProgramKpiNumberSelector,
+                    undefined,
+                    previousProgramKpiNumbers,
+                    { smoothMissingValues: true }
+                );
+                animateBpaDashboardKpiNumbers(
+                    root,
+                    ".kpi-row .kpi-number, .summary-number, .pie-center-number",
+                    undefined,
+                    undefined,
+                    { smoothMissingValues: true }
+                );
+            } else if (previousUnit !== unit && unit !== "UPP") {
                 animateBpaDashboardKpiNumbers(
                     root,
                     kpiNumberSelector,
@@ -2770,18 +4070,18 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
                     previousKpiNumbers,
                     { smoothMissingValues: true }
                 );
-            } else {
+            } else if (!isUnitToUnitTransition || unit !== "UPP") {
                 animateBpaDashboardKpiNumbers(root);
             }
             if (unit !== "UPP" && previousUnit !== unit) {
                 animateBpaDashboardTitle(root);
             }
-            if (previousUnit !== unit && !isNonBpaUnitTransition) {
+            if (previousUnit !== unit && !isUnitToUnitTransition) {
                 animateBpaDashboardToolbarControls(root);
             }
             if (previousUnit !== unit && unit !== "UPP") {
                 animateBpaDashboardSections(root, {
-                    skipKpiSections: isNonBpaUnitTransition
+                    skipKpiSections: isUnitToUnitTransition
                 });
             }
         }
@@ -2796,11 +4096,7 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             const titleCopy = document.createElement("div");
             titleCopy.className = "bpa-upp-dashboard-title-copy";
             const heading = document.createElement("h4");
-            heading.append("Dashboard UPP (");
-            const modeTitle = document.createElement("span");
-            modeTitle.id = "dashboardDataTitle";
-            modeTitle.textContent = existingModeTitle?.textContent.trim() || "Penerima Bantuan";
-            heading.append(modeTitle, ")");
+            heading.textContent = "Dashboard UPP";
             const subtitle = document.createElement("p");
             subtitle.textContent = "Ringkasan penerima bantuan dan peserta program.";
             titleCopy.append(heading, subtitle);
@@ -2887,35 +4183,21 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
 
             root.querySelector(".dashboard-filter-card")?.remove();
             root.prepend(title);
-            const dashboardInitialization = window.initializeDashboard(true, true);
-            pageContent?.classList.add("is-ready", "is-visible");
-            document.body.classList.remove("app-page-loading");
-            animateUppDashboardSections(root);
-            await dashboardInitialization;
             const uppProgramDashboard = root.querySelector("#uppProgramDashboard");
             if (!uppProgramDashboard) {
                 throw new Error("Kandungan program dashboard UPP tidak ditemui.");
-            }
-            const uppContentUrl = window.appUrl(
-                `/api/bpa/upp/dashboard-content?tahun=${encodeURIComponent(requestedYear)}`
-            );
-            const uppContentResponse = await fetch(uppContentUrl);
-            if (!uppContentResponse.ok) {
-                throw new Error(`Kandungan program dashboard UPP gagal dimuatkan (HTTP ${uppContentResponse.status}).`);
-            }
-            const uppContent = await uppContentResponse.json();
-            if (!uppContent.success || typeof uppContent.html !== "string") {
-                throw new Error(uppContent.error || "Kandungan program dashboard UPP tidak sah.");
             }
 
             const programToolbar = document.createElement("div");
             programToolbar.className = "bpa-upp-program-toolbar bpa-unit-dashboard-toolbar";
             const programTitle = document.createElement("div");
             const programHeading = document.createElement("h4");
-            programHeading.textContent = "Ringkasan Program & SKU";
+            programHeading.textContent = "Dashboard UPP";
             const programSubtitle = document.createElement("div");
             programSubtitle.className = "small-muted";
-            programSubtitle.textContent = `Ringkasan program + progress SKU UPP (${uppContent.year})`;
+            const initialProgramYear = String(uppContent?.year || requestedYear);
+            programSubtitle.textContent =
+                `Ringkasan program + progress SKU UPP (${initialProgramYear})`;
             programTitle.append(programHeading, programSubtitle);
 
             const programTools = document.createElement("div");
@@ -2935,55 +4217,134 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             programYearSelect.name = "tahun";
             programYearSelect.className = "form-select bpa-admin-year-select";
             programYearSelect.setAttribute("aria-label", yearLabel.textContent);
-            const availableYears = Array.isArray(uppContent.availableYears)
+            const availableYears = Array.isArray(uppContent?.availableYears)
                 ? uppContent.availableYears.map(Number).filter(Number.isFinite)
                 : [];
-            if (!availableYears.includes(Number(uppContent.year))) {
-                availableYears.push(Number(uppContent.year));
+            if (!availableYears.includes(Number(initialProgramYear))) {
+                availableYears.push(Number(initialProgramYear));
             }
             availableYears.sort((a, b) => b - a).forEach(year => {
                 const option = document.createElement("option");
                 option.value = String(year);
                 option.textContent = String(year);
-                option.selected = year === Number(uppContent.year);
+                option.selected = year === Number(initialProgramYear);
                 programYearSelect.appendChild(option);
             });
-            programYearSelect.dataset.currentYear = String(uppContent.year);
+            programYearSelect.dataset.currentYear = initialProgramYear;
             programYearSelect.dataset.availableYears = JSON.stringify(availableYears);
             yearForm.append(yearLabel, programYearIcon, programYearSelect);
 
-            const programNavigation = document.createElement("nav");
-            programNavigation.className = "bpa-unit-dashboard-actions";
-            programNavigation.setAttribute("aria-label", "Pautan ringkasan program UPP");
-            const programLink = document.createElement("a");
-            programLink.className = "bpa-admin-action bpa-admin-action--program";
-            programLink.href = window.appUrl("/bpa/laporan/program_list?unit=UPP");
-            programLink.dataset.appNavigation = "";
-            const programIcon = document.createElement("span");
-            programIcon.className = "bpa-admin-action-icon";
-            programIcon.innerHTML = '<i class="bi bi-file-earmark-text" aria-hidden="true"></i>';
-            const programLabel = document.createElement("span");
-            programLabel.textContent = "Program";
-            programLink.append(programIcon, programLabel);
-            programNavigation.appendChild(programLink);
-            programTools.append(yearForm, programNavigation);
+            programTools.append(yearForm);
             programToolbar.append(programTitle, programTools);
 
             root.querySelector("#chartsSection")?.after(programToolbar);
             initializeCustomSelects();
-            uppProgramDashboard.innerHTML = uppContent.html;
-            animateUppDashboardElements([programToolbar, uppProgramDashboard]);
+            if (uppContent) {
+                root.dataset.uppProgramDataYear = String(uppContent.year);
+            }
+            uppProgramDashboard.innerHTML = uppContent?.html
+                || '<div class="dashboard-loading-state" role="status">Paparan Program dimuatkan apabila dipilih.</div>';
+            initializeBpaUppDashboardPages(root);
+            if (
+                uppProgramDashboard.querySelector(
+                    ".bpa-unit-program-dashboard-content"
+                )?.getClientRects().length
+            ) {
+                animateBpaDashboardKpiNumbers(
+                    uppProgramDashboard,
+                    unitProgramKpiNumberSelector,
+                    undefined,
+                    previousProgramKpiNumbers,
+                    { smoothMissingValues: true }
+                );
+            }
+            root.querySelector("#chartsSection")?.removeAttribute("hidden");
+            if (!isUnitToUnitTransition) {
+                animateUppDashboardEntry(root);
+            } else {
+                animateDashboardEntryElements(
+                    getBpaUnitProgramDashboardCards(uppProgramDashboard)
+                );
+            }
             root.classList.remove("bpa-upp-dashboard-preloading");
-        } else if (previousUnit === "UPP" && typeof window.initializeDashboard === "function") {
-            await window.initializeDashboard();
+            if (document.body.classList.contains("app-page-loading")) {
+                pageContent?.classList.add("is-ready", "is-visible");
+                document.body.classList.remove("app-page-loading");
+            }
+            if (bpaDashboardActivePage === "peserta") {
+                const animateIncomingChartNumbers =
+                    isUnitToUnitTransition && previousUnit !== "UPP";
+                if (animateIncomingChartNumbers) {
+                    window.bpaDashboardUnitEntryNumberTransition = true;
+                }
+                try {
+                    const dataLoaded = await ensureUppDashboardData(root, "participants");
+                    if (dataLoaded) {
+                        animateBpaDashboardParticipantCards(root);
+                        window.animateDashboardLegendContent?.(true);
+                    }
+                    if (dataLoaded && animateIncomingChartNumbers) {
+                        const incomingNumberAnimations = [
+                            animateBpaDashboardKpiNumbers(
+                                root,
+                                ".bpa-unit-chart-count-badge:not(#uppRecipientCountBadge), #pieTotal",
+                                undefined,
+                                previousChartNumbers,
+                                {
+                                    smoothMissingValues: true,
+                                    includeUnitChartNumbers: true
+                                }
+                            )
+                        ];
+                        if (previousProgramKpiNumbers) {
+                            incomingNumberAnimations.push(
+                                animateBpaDashboardKpiNumbers(
+                                    root,
+                                    unitProgramKpiNumberSelector,
+                                    undefined,
+                                    previousProgramKpiNumbers,
+                                    { smoothMissingValues: true }
+                                )
+                            );
+                        }
+                        await Promise.all(incomingNumberAnimations);
+                    }
+                } finally {
+                    if (animateIncomingChartNumbers) {
+                        delete window.bpaDashboardUnitEntryNumberTransition;
+                    }
+                }
+            }
+            if (previousUnit === unit) {
+                animateBpaUnitDashboardPageEntry(
+                    root,
+                    bpaDashboardActivePage,
+                    { includeSwitcher: true, includePage: false }
+                );
+            }
         }
         if (result.scripts.length) executeBpaInlineScripts(result.scripts);
+        if (unit !== "BPA" && unit !== "UPP") {
+            await initializeBpaUnitParticipantCharts(root, unit, requestedYear, {
+                participantChartSection,
+                participantChartCards,
+                participantChartCanvases,
+                animateUnitTransition:
+                    isUnitToUnitTransition && bpaDashboardActivePage === "peserta"
+            });
+        }
         if (unit !== "UPP") {
             refreshBpaDashboardCharts(root, { animate: true });
         }
         const skuProgressHeading = [...root.querySelectorAll("h1, h2, h3, h4, h5, h6")]
             .find(heading => heading.textContent.includes("Progress SKU"));
-        if (!isNonUppUnitTransition && previousUnit !== "BPA" && unit !== "BPA") {
+        if (
+            !isUnitToUnitTransition &&
+            !isNonUppUnitTransition &&
+            !isUppToUnitTransition &&
+            previousUnit !== "BPA" &&
+            unit !== "BPA"
+        ) {
             skuProgressHeading?.closest(".card")?.classList.add("bpa-dashboard-sku-enter");
         }
 
@@ -2993,18 +4354,14 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
         } else {
             url.searchParams.set("unit", unit);
         }
-        if (resetYear) {
-            const yearControl = root.querySelector(
-                "#bpa-dashboard-year, #bpa-unit-dashboard-year, #participantYearSelect"
-            );
-            url.searchParams.set("tahun", yearControl?.value || requestedYear);
-        }
+        url.searchParams.delete("tahun");
         window.history.replaceState({}, "", url.href);
     } finally {
         toolbar.querySelectorAll("[data-bpa-dashboard-unit]").forEach(button => {
             button.disabled = false;
         });
         toolbar.classList.remove("bpa-dashboard-selector--instant-unit-switch");
+        delete root.dataset.suppressChartHeaderTransition;
     }
 }
 
@@ -4044,7 +5401,7 @@ async function notifyPageLoaded() {
         await window.initHeader();
     }
     await waitForPageLoadTasks(pageLoadTasks);
-    initializeBpaDashboardSwitcher();
+    await initializeBpaDashboardSwitcher();
     initializeBpaProgramListSwitcher();
 }
 
@@ -4292,9 +5649,7 @@ document.addEventListener("click", event => {
         const toolbar = dashboardCard.closest(".bpa-dashboard-selector");
         const root = toolbar?.nextElementSibling;
         if (toolbar && root?.classList.contains("bpa-shell-page")) {
-            selectBpaDashboard(dashboardCard.dataset.bpaDashboardUnit, toolbar, root, {
-                resetYear: true
-            })
+            selectBpaDashboard(dashboardCard.dataset.bpaDashboardUnit, toolbar, root)
                 .catch(error => {
                     console.error("BPA dashboard load error:", error);
                     showBpaDashboardError(root, error);

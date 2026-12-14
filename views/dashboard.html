@@ -15,7 +15,7 @@
     </style>
     <link rel="stylesheet" href="/css/bootstrap-icons.min.css">
     <link rel="stylesheet" href="/css/bootstrap.min.css">
-    <link rel="stylesheet" href="/css/style.css?v=20261208-10">
+    <link rel="stylesheet" href="/css/style.css?v=20261214-17">
 
 </head>
 
@@ -248,7 +248,7 @@
                                         class="bpa-upp-program-chart-back-button"
                                         aria-label="Kembali ke semua program" hidden>
                                         <i class="bi bi-arrow-left" aria-hidden="true"></i>
-                                        Semua program
+                                        Kembali
                                     </button>
 
                                 </div>
@@ -267,6 +267,58 @@
 
                         </div>
 
+                    </div>
+
+                    <div id="uppRecipientChartsSection" class="row g-3 mb-4 bpa-upp-recipient-charts" role="region" aria-label="Carta penerima bantuan UPP" hidden>
+                        <div id="uppRecipientChartsLoading" class="col-12 bpa-upp-recipient-chart-loading" role="status" aria-live="polite" hidden>
+                            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+                            Memuatkan carta penerima...
+                        </div>
+                        <div id="uppRecipientChartsError" class="col-12 alert alert-danger bpa-upp-recipient-chart-error" role="alert" hidden></div>
+                        <div class="col-xl-4 d-flex">
+                            <div class="content-card chart-card">
+                                <div class="card-header-custom">
+                                    <div>
+                                        <h5>Taburan Status Penerima Bantuan</h5>
+                                        <span>Peratus dan jumlah penerima bagi setiap status.</span>
+                                    </div>
+                                </div>
+                                <div class="pie-wrapper">
+                                    <canvas id="uppRecipientPieChart"></canvas>
+                                    <div class="pie-center">
+                                        <div id="uppRecipientPieTotal" class="pie-center-number">0</div>
+                                        <div class="pie-center-label">Penerima Bantuan</div>
+                                    </div>
+                                </div>
+                                <div id="uppRecipientPieLegend" class="chart-legend"></div>
+                            </div>
+                        </div>
+                        <div class="col-xl-8 d-flex">
+                            <div class="content-card chart-card">
+                                <div class="card-header-custom">
+                                    <div>
+                                        <h5>Bilangan Penerima Mengikut Status</h5>
+                                        <span>Jumlah penerima bantuan dalam setiap kategori status.</span>
+                                    </div>
+                                    <span id="uppRecipientCountBadge" class="bpa-unit-chart-count-badge"></span>
+                                </div>
+                                <div class="chart-wrapper">
+                                    <canvas id="uppRecipientBarChart"></canvas>
+                                </div>
+                                <div id="uppRecipientBarLegend" class="chart-legend"></div>
+                            </div>
+                        </div>
+                        <div id="uppRecipientLegendSection" class="col-12 bpa-unit-dashboard-legend-section" aria-label="Legenda carta penerima bantuan UPP" hidden>
+                            <div class="stat-card dashboard-legend-card" aria-label="Legenda carta penerima bantuan">
+                                <div class="stat-card-header">
+                                    <div>
+                                        <div class="stat-label">STATUS</div>
+                                    </div>
+                                </div>
+                                <div id="uppRecipientDashboardLegendList" class="dashboard-legend-list" role="list"
+                                    aria-label="Status penerima dan jumlah"></div>
+                            </div>
+                        </div>
                     </div>
 
                     <div id="uppProgramDashboard" class="upp-program-dashboard"></div>
@@ -337,21 +389,21 @@
     <script src="/js/xlsx.js"></script>
     <script src="/js/excel-export-utils.js?v=20261202-3"></script>
     <script src="/js/confirmation-dialog.js?v=20261207-2"></script>
-    <script src="/js/dataset.js?v=20261208-01"></script>
+    <script src="/js/dataset.js?v=20261208-02"></script>
     <script src="/js/upload.js?v=20261125-21"></script>
     <script src="/js/upload-page.js?v=20261110-2"></script>
-    <script src="/js/peserta-program.js?v=20261207-7"></script>
+    <script src="/js/peserta-program.js?v=20261214-11"></script>
     <script src="/js/penerima-bantuan.js?v=20261202-2"></script>
     <script src="/js/color-utils.js?v=20261008-3"></script>
     <script src="/js/user.js?v=20261201-30"></script>
     <script src="/js/account.js?v=20261120-10"></script>
-    <script src="/js/overlay-scrollbars.js?v=20261120-4"></script>
+    <script src="/js/overlay-scrollbars.js?v=20261208-01"></script>
     <script src="/js/manage-users.js?v=20261208-01"></script>
-    <script src="/js/dashboard.js?v=20261208-06"></script>
+    <script src="/js/dashboard.js?v=20261214-16"></script>
     <script src="/js/auth-transition.js?v=20261201-23"></script>
     <script src="/js/header.js?v=20261208-01"></script>
-    <script src="/js/layout.js?v=20261207-1"></script>
-    <script src="/js/app.js?v=20261208-25"></script>
+    <script src="/js/layout.js?v=20261208-02"></script>
+    <script src="/js/app.js?v=20261214-21"></script>
     <script src="/js/recipient-participant.js?v=20261208-01"></script>
 
 </body>
