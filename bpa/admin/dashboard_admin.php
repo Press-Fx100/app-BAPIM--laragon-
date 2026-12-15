@@ -119,6 +119,13 @@ $unitDataStmt = $pdo->prepare("
 $unitDataStmt->execute([':tahun'=>$tahun]);
 $unitData = $unitDataStmt->fetchAll(PDO::FETCH_ASSOC);
 $bpaChartPalette = ['#60A5FA','#FB923C','#34D399','#A78BFA','#F472B6','#FACC15','#22D3EE','#F87171'];
+$unitChartColors = [];
+foreach ($unitData as $index => $unit) {
+  $unitCode = strtoupper(trim((string)$unit['nama_unit']));
+  $unitChartColors[] = $unitCode === 'UPP'
+    ? '#0f9f9a'
+    : $bpaChartPalette[$index % count($bpaChartPalette)];
+}
 $bpaStatusColors = [
   'draft' => $bpaChartPalette[0],
   'aktif' => $bpaChartPalette[1],
@@ -512,7 +519,7 @@ body{background:#f4f6f8;padding-top:70px;}
               id="unitChart"
               data-chart-labels="<?= safe(json_encode(array_column($unitData, 'nama_unit'))) ?>"
               data-chart-values="<?= safe(json_encode(array_map('intval', array_column($unitData, 'total')))) ?>"
-              data-chart-colors="<?= safe(json_encode(array_slice($bpaChartPalette, 0, count($unitData)))) ?>"
+              data-chart-colors="<?= safe(json_encode($unitChartColors)) ?>"
             ></canvas>
             <div class="pie-center">
               <div class="pie-center-label">Jumlah Program</div>
@@ -522,7 +529,7 @@ body{background:#f4f6f8;padding-top:70px;}
         <div class="chart-legend bpa-admin-chart-legend">
           <?php foreach ($unitData as $index => $unit): ?>
             <div class="legend-item">
-              <span class="legend-dot" style="background-color:<?= safe($bpaChartPalette[$index % count($bpaChartPalette)]) ?>"></span>
+              <span class="legend-dot" style="background-color:<?= safe($unitChartColors[$index]) ?>"></span>
               <span><?= safe($unit['nama_unit']) ?></span>
               <span class="legend-count"><?= (int)$unit['total'] ?></span>
             </div>
@@ -808,7 +815,7 @@ if (!Chart.getChart(unitChartCanvas)) new Chart(unitChartCanvas,{
       data:[
         <?php foreach($unitData as $u){ echo (int)$u['total'].","; } ?>
       ],
-      backgroundColor:<?= json_encode(array_slice($bpaChartPalette, 0, count($unitData))) ?>,
+      backgroundColor:<?= json_encode($unitChartColors) ?>,
       borderWidth:3,
       borderColor:'#fff',
       hoverOffset:12,

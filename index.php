@@ -3464,7 +3464,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         display: flex;
         width: 100%;
         flex-wrap: nowrap;
-        justify-content: flex-start;
+        justify-content: center;
         gap: 7px 14px;
         overflow-x: auto;
     }
@@ -3475,6 +3475,11 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
     }
     .bpa-dashboard-content .bpa-admin-chart-card .bpa-admin-chart-legend:not(.bpa-admin-status-legend) .legend-count {
         display: none;
+    }
+    @media (max-width: 575.98px) {
+        .bpa-dashboard-content .bpa-admin-chart-card .bpa-admin-chart-legend:not(.bpa-admin-status-legend) {
+            justify-content: flex-start;
+        }
     }
     .bpa-dashboard-content .bpa-admin-chart-card .pie-wrapper canvas,
     .bpa-dashboard-content .bpa-admin-chart-card .chart-wrapper canvas {
