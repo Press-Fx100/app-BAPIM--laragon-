@@ -368,6 +368,28 @@
     gap: 4px;
 }
 
+.bpa-shell-page.dashboard-page .bpa-upp-dashboard-title-copy.bpa-dashboard-title-enter {
+    animation: bpa-dashboard-title-fade-in-up .45s cubic-bezier(.2, .75, .25, 1) both;
+}
+
+@keyframes bpa-dashboard-title-fade-in-up {
+    from {
+        opacity: 0;
+        transform: translateY(12px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bpa-shell-page.dashboard-page .bpa-upp-dashboard-title-copy.bpa-dashboard-title-enter {
+        animation-duration: .35s;
+    }
+}
+
 .bpa-upp-dashboard-title h4 {
     margin: 0;
     color: #172033;
@@ -709,6 +731,11 @@
     width: 115px;
     height: 44px;
     flex: 0 0 115px;
+}
+
+.bpa-upp-dashboard-preloading .bpa-upp-participant-chart-tools .bpa-upp-unit-action,
+.bpa-upp-dashboard-preloading .bpa-upp-participant-chart-tools [data-upp-chart-view-toggle] {
+    visibility: hidden;
 }
 
 .bpa-upp-unit-action .bpa-admin-action-icon,
@@ -1454,6 +1481,14 @@
 }
 
 .bpa-shell-page.dashboard-page #chartsSection .bpa-upp-participant-chart-tools .bpa-upp-unit-action .custom-select-button {
+    min-height: 42px;
+}
+
+.bpa-shell-page.dashboard-page #chartsSection .bpa-upp-participant-chart-tools .bpa-upp-pic-action {
+    height: 42px;
+}
+
+.bpa-shell-page.dashboard-page #chartsSection .bpa-upp-participant-chart-tools .bpa-upp-pic-action .custom-select-button {
     min-height: 42px;
 }
 

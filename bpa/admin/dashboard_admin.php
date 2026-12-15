@@ -498,7 +498,7 @@ body{background:#f4f6f8;padding-top:70px;}
   </div>
 
   <!-- CHARTS -->
-  <div class="row g-3 mb-4 bpa-admin-chart-grid">
+  <div class="row g-3 mb-3 bpa-admin-chart-grid">
     <div class="col-xl-4 d-flex">
       <div class="content-card chart-card bpa-admin-chart-card">
         <div class="card-header-custom">
