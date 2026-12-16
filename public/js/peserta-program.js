@@ -47,7 +47,7 @@
     let programsModalClosePromise = null;
 
     const rowKey = row => `${row.kadPengenalan}:${(row.sourceRecords || [])
-        .map(record => `${record.datasetId}:${record.rowIndex}`).join(",")}`;
+        .map(record => record.recordId ?? `${record.datasetId}:${record.rowIndex}`).join(",")}`;
     const cellValue = (row, key) => key === "programs"
         ? (row.programs || []).join(", ")
         : row[key] ?? "";
@@ -213,11 +213,18 @@
     });
 
     async function load() {
+        loadDatasetOptions().catch(error => {
+            console.error(error);
+            const loading = $("participantLoading");
+            if (loading) {
+                loading.textContent = "Gagal mendapatkan fail sumber.";
+                loading.classList.add("recipient-participant-data-error");
+            }
+        });
         try {
             const response = await fetch("/api/peserta-program");
             if (!response.ok) throw new Error("Gagal memuatkan peserta.");
             rows = (await response.json()).participants || [];
-            await loadDatasetOptions();
             buildColumnMenu();
             buildFilterMenu();
             applyFilters();

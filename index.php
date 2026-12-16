@@ -456,6 +456,7 @@ function isNavigableBpaPagePath(string $path): bool
         '/bpa/dashboard',
         '/bpa/admin/bajet_list',
         '/bpa/admin/sku_list',
+        '/bpa/admin/agensi_list',
         '/bpa/admin/user_list',
         '/bpa/admin/user_edit',
         '/bpa/admin/dashboard_admin_export_pdf',
@@ -472,7 +473,7 @@ function isBpaModalActionPath(string $path): bool
     $route = preg_replace('#^/app-bapim#', '', $path) ?? $path;
     $route = preg_replace('#\.php$#i', '', $route) ?? $route;
 
-    return preg_match('#^/bpa/admin/(?:user_add|bajet_add|bajet_edit|sku_add|sku_edit)$#i', $route) === 1
+    return preg_match('#^/bpa/admin/(?:user_add|bajet_add|bajet_edit|sku_add|sku_edit|agensi_add|agensi_edit)$#i', $route) === 1
         || preg_match('#^/bpa/(?:upp|uak|upu|upa|ulk)/program_(?:add|edit|view)$#i', $route) === 1;
 }
 
@@ -497,7 +498,7 @@ function requiredBpaPageForPath(string $path, ?PDO $pdo = null): string
     if (preg_match('#^/bpa/admin/bajet(?:_|/|\\.|$)#i', $route)) {
         return 'bpaBudget';
     }
-    if (preg_match('#^/bpa/admin/sku(?:_|/|\\.|$)#i', $route)) {
+    if (preg_match('#^/bpa/admin/(?:sku|agensi)(?:_|/|\\.|$)#i', $route)) {
         return 'bpaSku';
     }
     if (preg_match('#^/bpa/(upp|uak|upu|upa|ulk)/program_#i', $route, $match)) {
@@ -943,6 +944,176 @@ function normalizeRows(array $rows): array
     return array_map(static fn(array $row): array => array_pad(array_slice($row, 0, $width), $width, ''), $rows);
 }
 
+function normalizedHeaders(array $headers): array
+{
+    return array_map(static fn($value): string => strtoupper(trim((string)$value)), $headers);
+}
+
+function csvCell(array $row, array $headers, array $names): string
+{
+    foreach ($names as $name) {
+        $index = array_search($name, $headers, true);
+        if ($index !== false) {
+            return trim((string)($row[$index] ?? ''));
+        }
+    }
+    return '';
+}
+
+function importDatasetRecords(PDO $pdo, array $dataset, array $rows): void
+{
+    if (count($rows) < 2) {
+        return;
+    }
+
+    $headers = normalizedHeaders($rows[0]);
+    $isParticipantDataset = in_array('NAMA', $headers, true)
+        && in_array('KAD PENGENALAN', $headers, true)
+        && in_array('PROGRAM', $headers, true);
+    if ($isParticipantDataset) {
+        $insert = $pdo->prepare(
+            'INSERT INTO participant_records (dataset_id, source_row_index, nama, kad_pengenalan, kategori, asnaf, jenis_bantuan, telefon, income_before, income_after, status, catatan, program, unit, pic) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id'
+        );
+        foreach (array_slice($rows, 1, null, true) as $rowIndex => $row) {
+            $insert->execute([
+                (int)$dataset['id'],
+                (int)$rowIndex,
+                csvCell($row, $headers, ['NAMA']),
+                csvCell($row, $headers, ['KAD PENGENALAN']),
+                csvCell($row, $headers, ['KATEGORI', 'KETEGORI']),
+                csvCell($row, $headers, ['ASNAF']),
+                csvCell($row, $headers, ['JENIS BANTUAN']),
+                csvCell($row, $headers, ['TELEFON']),
+                csvCell($row, $headers, ['PENDAPATAN AWAL/SEBELUM']),
+                csvCell($row, $headers, ['PENDAPATAN SEMASA/SELEPAS']),
+                csvCell($row, $headers, ['STATUS']),
+                csvCell($row, $headers, ['CATATAN']),
+                csvCell($row, $headers, ['PROGRAM']),
+                csvCell($row, $headers, ['UNIT']),
+                csvCell($row, $headers, ['PIC']),
+            ]);
+        }
+        return;
+    }
+
+    if (
+        strtolower((string)($dataset['dataset_type'] ?? '')) === 'usahawan10k'
+        || (!in_array('NAMA', $headers, true) && !in_array('KAD PENGENALAN', $headers, true))
+    ) {
+        return;
+    }
+
+    $insert = $pdo->prepare(
+        'INSERT INTO recipient_records (dataset_id, source_row_index, nama, kad_pengenalan, telefon, email, status, status_pekerjaan, catatan, pic) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id'
+    );
+    foreach (array_slice($rows, 1, null, true) as $rowIndex => $row) {
+        $insert->execute([
+            (int)$dataset['id'],
+            (int)$rowIndex,
+            csvCell($row, $headers, ['NAMA']),
+            csvCell($row, $headers, ['KAD PENGENALAN']),
+            csvCell($row, $headers, ['TELEFON']),
+            csvCell($row, $headers, ['EMAIL']),
+            csvCell($row, $headers, ['STATUS']),
+            csvCell($row, $headers, ['PEKERJAAN', 'STATUS PEKERJAAN']),
+            csvCell($row, $headers, ['CATATAN']),
+            csvCell($row, $headers, ['PIC']),
+        ]);
+    }
+}
+
+function ensureActiveRecordSchema(PDO $pdo): void
+{
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS recipient_records (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            dataset_id BIGINT UNSIGNED NOT NULL,
+            source_row_index INT UNSIGNED NULL,
+            nama VARCHAR(255) NOT NULL DEFAULT '',
+            kad_pengenalan VARCHAR(100) NOT NULL DEFAULT '',
+            telefon VARCHAR(80) NOT NULL DEFAULT '',
+            email VARCHAR(254) NOT NULL DEFAULT '',
+            status VARCHAR(255) NOT NULL DEFAULT '',
+            status_pekerjaan VARCHAR(255) NOT NULL DEFAULT '',
+            catatan TEXT NULL,
+            pic VARCHAR(160) NOT NULL DEFAULT '',
+            deleted_at DATETIME NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_recipient_source_row (dataset_id, source_row_index),
+            KEY idx_recipient_identity (kad_pengenalan(32)),
+            KEY idx_recipient_dataset (dataset_id),
+            CONSTRAINT fk_recipient_dataset FOREIGN KEY (dataset_id) REFERENCES datasets (id) ON DELETE RESTRICT
+        ) ENGINE=InnoDB"
+    );
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS participant_records (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            dataset_id BIGINT UNSIGNED NOT NULL,
+            source_row_index INT UNSIGNED NULL,
+            nama VARCHAR(255) NOT NULL DEFAULT '',
+            kad_pengenalan VARCHAR(100) NOT NULL DEFAULT '',
+            kategori VARCHAR(255) NOT NULL DEFAULT '',
+            asnaf VARCHAR(255) NOT NULL DEFAULT '',
+            jenis_bantuan VARCHAR(255) NOT NULL DEFAULT '',
+            telefon VARCHAR(80) NOT NULL DEFAULT '',
+            income_before VARCHAR(255) NOT NULL DEFAULT '',
+            income_after VARCHAR(255) NOT NULL DEFAULT '',
+            status VARCHAR(255) NOT NULL DEFAULT '',
+            catatan TEXT NULL,
+            program TEXT NULL,
+            unit VARCHAR(32) NOT NULL DEFAULT '',
+            pic VARCHAR(160) NOT NULL DEFAULT '',
+            deleted_at DATETIME NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_participant_source_row (dataset_id, source_row_index),
+            KEY idx_participant_identity (kad_pengenalan(32)),
+            KEY idx_participant_dataset (dataset_id),
+            CONSTRAINT fk_participant_dataset FOREIGN KEY (dataset_id) REFERENCES datasets (id) ON DELETE RESTRICT
+        ) ENGINE=InnoDB"
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS active_record_migrations (migration_key VARCHAR(100) NOT NULL, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (migration_key)) ENGINE=InnoDB'
+    );
+
+    $lock = $pdo->query("SELECT GET_LOCK('bapim_active_record_backfill', 30)")->fetchColumn();
+    if ((int)$lock !== 1) {
+        throw new RuntimeException('Could not acquire the active-record migration lock.');
+    }
+    try {
+        $migrationKey = 'active_records_from_dataset_csv_v1';
+        $migration = $pdo->prepare('SELECT 1 FROM active_record_migrations WHERE migration_key = ?');
+        $migration->execute([$migrationKey]);
+        if ($migration->fetchColumn()) {
+            return;
+        }
+
+        $datasets = $pdo->query('SELECT id, dataset_type, filepath FROM datasets ORDER BY id')->fetchAll();
+        $pdo->beginTransaction();
+        try {
+            foreach ($datasets as $dataset) {
+                if (!is_file($dataset['filepath'])) {
+                    throw new RuntimeException('Cannot migrate active records because a dataset archive is missing.');
+                }
+                importDatasetRecords($pdo, $dataset, csvRowsFromFile($dataset['filepath']));
+            }
+            $recordMigration = $pdo->prepare('INSERT INTO active_record_migrations (migration_key) VALUES (?)');
+            $recordMigration->execute([$migrationKey]);
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+    } finally {
+        $pdo->query("SELECT RELEASE_LOCK('bapim_active_record_backfill')")->fetchColumn();
+    }
+}
+
 function usahawan10kHeaderIndexes(array $headers): ?array
 {
     $normalizedHeaders = array_map(
@@ -1150,157 +1321,214 @@ function updateCsvDataset(PDO $pdo, array $dataset, array $rows, string $usernam
 function editMappedRecord(PDO $pdo, array $payload, string $username, bool $participant, bool $delete): void
 {
     $record = is_array($payload['record'] ?? null) ? $payload['record'] : $payload;
+    $changes = is_array($payload['changes'] ?? null) ? $payload['changes'] : [];
+    $fieldMap = $participant
+        ? [
+            'nama' => 'nama',
+            'kadpengenalan' => 'kad_pengenalan',
+            'kp' => 'kad_pengenalan',
+            'kategori' => 'kategori',
+            'ketegori' => 'kategori',
+            'asnaf' => 'asnaf',
+            'jenisbantuan' => 'jenis_bantuan',
+            'telefon' => 'telefon',
+            'incomebefore' => 'income_before',
+            'incomeafter' => 'income_after',
+            'status' => 'status',
+            'catatan' => 'catatan',
+            'program' => 'program',
+            'programs' => 'program',
+        ]
+        : [
+            'nama' => 'nama',
+            'kadpengenalan' => 'kad_pengenalan',
+            'kp' => 'kad_pengenalan',
+            'telefon' => 'telefon',
+            'email' => 'email',
+            'status' => 'status',
+            'pekerjaan' => 'status_pekerjaan',
+            'statuspekerjaan' => 'status_pekerjaan',
+            'catatan' => 'catatan',
+            'pic' => 'pic',
+        ];
+    $fieldLabels = [
+        'nama' => 'NAMA',
+        'kad_pengenalan' => 'KAD PENGENALAN',
+        'kategori' => 'KATEGORI',
+        'asnaf' => 'ASNAF',
+        'jenis_bantuan' => 'JENIS BANTUAN',
+        'telefon' => 'TELEFON',
+        'email' => 'EMAIL',
+        'income_before' => 'PENDAPATAN AWAL/SEBELUM',
+        'income_after' => 'PENDAPATAN SEMASA/SELEPAS',
+        'status' => 'STATUS',
+        'catatan' => 'CATATAN',
+        'program' => 'PROGRAM',
+        'status_pekerjaan' => 'PEKERJAAN',
+        'pic' => 'PIC',
+    ];
+    $normalizedChanges = [];
+    foreach ($changes as $key => $value) {
+        $normalizedKey = strtolower(preg_replace('/[^a-z0-9]/i', '', (string)$key) ?? '');
+        if (isset($fieldMap[$normalizedKey])) {
+            $normalizedChanges[$fieldMap[$normalizedKey]] = (string)$value;
+        }
+    }
+
+    $activityUserStatement = $pdo->prepare('SELECT display_name FROM users WHERE username = ?');
+    $activityUserStatement->execute([$username]);
+    $activityUsername = (string)($activityUserStatement->fetchColumn() ?: $username);
+
     if ($participant) {
         $identity = trim((string)($record['kadPengenalan'] ?? $record['KAD PENGENALAN'] ?? ''));
         if ($identity === '') {
             jsonResponse(['success' => false, 'error' => 'kadPengenalan is required.'], 400);
         }
-        $datasets = $pdo->query('SELECT * FROM datasets ORDER BY id')->fetchAll();
-        $changedRows = 0;
-        $filesChanged = 0;
-        foreach ($datasets as $dataset) {
-            if (!is_file($dataset['filepath'])) {
-                continue;
-            }
-            $rows = csvRowsFromFile($dataset['filepath']);
-            if ($rows === []) {
-                continue;
-            }
-            $headers = array_map(static fn($value): string => strtoupper(trim((string)$value)), $rows[0]);
-            if (!in_array('NAMA', $headers, true) || !in_array('KAD PENGENALAN', $headers, true) || !in_array('PROGRAM', $headers, true)) {
-                continue;
-            }
-            $identityIndex = array_search('KAD PENGENALAN', $headers, true);
-            $programIndex = array_search('PROGRAM', $headers, true);
-            $categoryIndex = array_search('KATEGORI', $headers, true);
-            if ($categoryIndex === false) {
-                $categoryIndex = array_search('KETEGORI', $headers, true);
-            }
-            $asnafIndex = array_search('ASNAF', $headers, true);
-            $jenisBantuanIndex = array_search('JENIS BANTUAN', $headers, true);
-            $telefonIndex = array_search('TELEFON', $headers, true);
-            $incomeBeforeIndex = array_search('PENDAPATAN AWAL/SEBELUM', $headers, true);
-            $incomeAfterIndex = array_search('PENDAPATAN SEMASA/SELEPAS', $headers, true);
-            $statusIndex = array_search('STATUS', $headers, true);
-            $notesIndex = array_search('CATATAN', $headers, true);
-            $nameIndex = array_search('NAMA', $headers, true);
-            $changes = is_array($payload['changes'] ?? null) ? $payload['changes'] : [];
-            $matchedRows = [];
-            foreach ($rows as $index => $row) {
-                if ($index > 0 && trim($row[$identityIndex] ?? '') === $identity) {
-                    $matchedRows[] = $index;
-                }
-            }
-            $matched = count($matchedRows);
-            if ($matched === 0) {
-                continue;
-            }
-            if (!$delete) {
-                foreach ($changes as $key => $value) {
-                    $normalizedKey = strtolower(preg_replace('/[^a-z0-9]/i', '', (string)$key) ?? '');
-                    $columnIndex = match ($normalizedKey) {
-                        'nama' => $nameIndex,
-                        'kadpengenalan', 'kp' => $identityIndex,
-                        'kategori', 'ketegori' => $categoryIndex,
-                        'asnaf' => $asnafIndex,
-                        'jenisbantuan' => $jenisBantuanIndex,
-                        'telefon' => $telefonIndex,
-                        'incomebefore' => $incomeBeforeIndex,
-                        'incomeafter' => $incomeAfterIndex,
-                        'status' => $statusIndex,
-                        'catatan' => $notesIndex,
-                        'program', 'programs' => $programIndex,
-                        default => false,
-                    };
-                    if ($columnIndex === false) {
-                        $missingHeader = match ($normalizedKey) {
-                            'asnaf' => 'ASNAF',
-                            'jenisbantuan' => 'JENIS BANTUAN',
-                            'telefon' => 'TELEFON',
-                            default => null,
-                        };
-                        if ($missingHeader !== null) {
-                            $columnIndex = array_search($missingHeader, $headers, true);
-                            if ($columnIndex === false) {
-                                $columnIndex = count($headers);
-                                $headers[] = $missingHeader;
-                                $rows[0][] = $missingHeader;
-                                foreach ($rows as $rowIndex => &$row) {
-                                    if ($rowIndex > 0) {
-                                        $row[] = '';
-                                    }
-                                }
-                                unset($row);
-                            }
-                        }
-                    }
-                    if ($columnIndex !== false) {
-                        foreach ($matchedRows as $rowIndex) {
-                            $rows[$rowIndex][$columnIndex] = (string)$value;
-                        }
-                    }
-                }
-            }
-            if ($delete) {
-                $rows = array_values(array_filter($rows, static fn($row, $index): bool => $index === 0 || trim($row[$identityIndex] ?? '') !== $identity, ARRAY_FILTER_USE_BOTH));
-            }
-            updateCsvDataset($pdo, $dataset, normalizeRows($rows), $username);
-            $changedRows += $matched;
-            $filesChanged++;
-        }
-        if ($changedRows === 0) {
+        $statement = $pdo->prepare(
+            'SELECT record.*, dataset.name AS dataset_name FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.kad_pengenalan = ? AND record.deleted_at IS NULL ORDER BY record.id'
+        );
+        $statement->execute([$identity]);
+        $rows = $statement->fetchAll();
+        if ($rows === []) {
             jsonResponse(['success' => false, 'error' => 'Participant record not found.'], 404);
         }
-        jsonResponse(['success' => true, ($delete ? 'deleted' : 'updated') => true, 'filesChanged' => $filesChanged, 'rowsChanged' => $changedRows]);
+
+        $pdo->beginTransaction();
+        try {
+            $updatedRows = 0;
+            $datasetIds = [];
+            foreach ($rows as $row) {
+                $datasetIds[(int)$row['dataset_id']] = true;
+                $rowId = $row['source_row_index'] !== null
+                    ? (string)$row['source_row_index']
+                    : (string)$row['id'];
+                if ($delete) {
+                    $update = $pdo->prepare('UPDATE participant_records SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL');
+                    $update->execute([(int)$row['id']]);
+                    if ($update->rowCount() > 0) {
+                        recordActivity($pdo, $activityUsername, (int)$row['dataset_id'], (string)$row['dataset_name'], 'delete', $rowId);
+                        $updatedRows++;
+                    }
+                    continue;
+                }
+
+                foreach ($normalizedChanges as $column => $value) {
+                    $oldValue = (string)($row[$column] ?? '');
+                    if ($oldValue === $value) {
+                        continue;
+                    }
+                    $update = $pdo->prepare('UPDATE participant_records SET ' . $column . ' = ? WHERE id = ?');
+                    $update->execute([$value, (int)$row['id']]);
+                    $isStatus = $column === 'status';
+                    $progress = $isStatus
+                        ? (int)(trim($oldValue) === '' && trim($value) !== '') - (int)(trim($oldValue) !== '' && trim($value) === '')
+                        : 0;
+                    recordActivity(
+                        $pdo,
+                        $activityUsername,
+                        (int)$row['dataset_id'],
+                        (string)$row['dataset_name'],
+                        $isStatus ? 'status_change' : 'UPDATE',
+                        $rowId,
+                        $fieldLabels[$column] ?? $column,
+                        $oldValue,
+                        $value,
+                        $progress
+                    );
+                    $updatedRows++;
+                }
+            }
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+        jsonResponse([
+            'success' => true,
+            ($delete ? 'deleted' : 'updated') => true,
+            'filesChanged' => count($datasetIds),
+            'rowsChanged' => $delete ? $updatedRows : count($rows),
+        ]);
     }
 
     $source = $record['sourceRecords'][0] ?? $record;
-    $datasetId = filter_var($source['datasetId'] ?? $record['datasetId'] ?? null, FILTER_VALIDATE_INT);
-    $rowIndex = filter_var($source['rowIndex'] ?? $record['rowIndex'] ?? null, FILTER_VALIDATE_INT);
-    $dataset = $datasetId ? datasetById($pdo, (int)$datasetId) : null;
-    if (!$dataset || !is_file($dataset['filepath'])) {
-        jsonResponse(['success' => false, 'error' => 'Source dataset not found.'], 404);
-    }
-    $rows = csvRowsFromFile($dataset['filepath']);
-    if ($rowIndex === false || $rowIndex < 1 || $rowIndex >= count($rows)) {
-        jsonResponse(['success' => false, 'error' => 'Source record not found.'], 404);
-    }
-    $headers = array_map(static fn($value): string => strtoupper(trim((string)$value)), $rows[0]);
-    if (in_array('NAMA', $headers, true) && in_array('KAD PENGENALAN', $headers, true) && in_array('PROGRAM', $headers, true)) {
-        jsonResponse(['success' => false, 'error' => 'The source record is a participant record.'], 400);
-    }
-    if (!in_array('NAMA', $headers, true) && !in_array('KAD PENGENALAN', $headers, true)) {
-        jsonResponse(['success' => false, 'error' => 'The source dataset is not a recipient dataset.'], 400);
-    }
-    if ($delete) {
-        array_splice($rows, $rowIndex, 1);
+    $recordId = filter_var($source['recordId'] ?? $record['recordId'] ?? null, FILTER_VALIDATE_INT);
+    if ($recordId !== false && $recordId !== null && $recordId > 0) {
+        $statement = $pdo->prepare(
+            'SELECT record.*, dataset.name AS dataset_name FROM recipient_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.id = ? AND record.deleted_at IS NULL'
+        );
+        $statement->execute([(int)$recordId]);
     } else {
-        foreach (($payload['changes'] ?? []) as $key => $value) {
-            $normalizedKey = preg_replace('/[^A-Z0-9]/', '', strtoupper((string)$key));
-            $columnIndex = false;
-            foreach ($headers as $headerIndex => $header) {
-                $normalizedHeader = preg_replace('/[^A-Z0-9]/', '', $header);
-                $employmentHeader = in_array($normalizedHeader, ['PEKERJAAN', 'STATUSPEKERJAAN'], true);
-                $employmentKey = in_array($normalizedKey, ['PEKERJAAN', 'STATUSPEKERJAAN'], true);
-                if (
-                    $normalizedHeader === $normalizedKey ||
-                    ($employmentHeader && $employmentKey)
-                ) {
-                    $columnIndex = $headerIndex;
-                    break;
+        $datasetId = filter_var($source['datasetId'] ?? $record['datasetId'] ?? null, FILTER_VALIDATE_INT);
+        $rowIndex = filter_var($source['rowIndex'] ?? $record['rowIndex'] ?? null, FILTER_VALIDATE_INT);
+        if (!$datasetId || $rowIndex === false || $rowIndex === null || $rowIndex < 1) {
+            jsonResponse(['success' => false, 'error' => 'Source record not found.'], 404);
+        }
+        $statement = $pdo->prepare(
+            'SELECT record.*, dataset.name AS dataset_name FROM recipient_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.dataset_id = ? AND record.source_row_index = ? AND record.deleted_at IS NULL'
+        );
+        $statement->execute([(int)$datasetId, (int)$rowIndex]);
+    }
+    $row = $statement->fetch();
+    if (!$row) {
+        jsonResponse(['success' => false, 'error' => 'Recipient record not found.'], 404);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $rowId = $row['source_row_index'] !== null ? (string)$row['source_row_index'] : (string)$row['id'];
+        if ($delete) {
+            $update = $pdo->prepare('UPDATE recipient_records SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL');
+            $update->execute([(int)$row['id']]);
+            recordActivity($pdo, $activityUsername, (int)$row['dataset_id'], (string)$row['dataset_name'], 'delete', $rowId);
+        } else {
+            foreach ($normalizedChanges as $column => $value) {
+                $oldValue = (string)($row[$column] ?? '');
+                if ($oldValue === $value) {
+                    continue;
                 }
-            }
-            if ($columnIndex !== false) {
-                $rows[$rowIndex][$columnIndex] = (string)$value;
+                $update = $pdo->prepare('UPDATE recipient_records SET ' . $column . ' = ? WHERE id = ?');
+                $update->execute([$value, (int)$row['id']]);
+                $isStatus = $column === 'status';
+                $progress = $isStatus
+                    ? (int)(trim($oldValue) === '' && trim($value) !== '') - (int)(trim($oldValue) !== '' && trim($value) === '')
+                    : 0;
+                recordActivity(
+                    $pdo,
+                    $activityUsername,
+                    (int)$row['dataset_id'],
+                    (string)$row['dataset_name'],
+                    $isStatus ? 'status_change' : 'UPDATE',
+                    $rowId,
+                    $fieldLabels[$column] ?? $column,
+                    $oldValue,
+                    $value,
+                    $progress
+                );
             }
         }
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
     }
-    updateCsvDataset($pdo, $dataset, normalizeRows($rows), $username);
-    jsonResponse(['success' => true, ($delete ? 'deleted' : 'updated') => true, 'datasetId' => (int)$dataset['id'], 'rowIndex' => $rowIndex]);
+    jsonResponse(['success' => true, ($delete ? 'deleted' : 'updated') => true, 'recordId' => (int)$row['id']]);
 }
 
 function runApi(PDO $pdo, string $path, string $method, string $storageDirectory): never
 {
+    $activeRecordApi = in_array($path, ['/api/penerima-bantuan', '/api/peserta-program', '/api/user/activity'], true)
+        || preg_match('#^/api/(penerima-bantuan|peserta-program)/records$#', $path) === 1
+        || ($method === 'POST' && $path === '/api/datasets')
+        || ($method === 'PUT' && (preg_match('#^/api/datasets/\d+$#', $path) === 1 || preg_match('#^/api/upload/datasets/\d+/metadata$#', $path) === 1))
+        || ($method === 'DELETE' && ($path === '/api/datasets' || preg_match('#^/api/(?:datasets|upload/datasets)/\d+$#', $path) === 1));
+    if ($activeRecordApi) {
+        ensureActiveRecordSchema($pdo);
+    }
     $payload = requestData();
     $query = $_GET;
     $username = (string)($_SESSION['username'] ?? 'Unknown');
@@ -1900,92 +2128,72 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             jsonResponse(['success' => false, 'error' => 'You do not have permission to view participant records.'], 403);
         }
         $participants = [];
-        foreach ($pdo->query('SELECT * FROM datasets ORDER BY updated_at DESC')->fetchAll() as $dataset) {
-            if (!is_file($dataset['filepath'])) {
+        $rows = $pdo->query(
+            'SELECT record.*, dataset.filename, dataset.unit_incharge FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.deleted_at IS NULL ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC'
+        )->fetchAll();
+        foreach ($rows as $row) {
+            $identity = trim((string)$row['kad_pengenalan']);
+            if ($identity === '') {
                 continue;
             }
-            $rows = csvRowsFromFile($dataset['filepath']);
-            if (count($rows) < 2) {
-                continue;
+            if (!isset($participants[$identity])) {
+                $participants[$identity] = [
+                    'nama' => trim((string)$row['nama']),
+                    'kadPengenalan' => $identity,
+                    'ketegori' => trim((string)$row['kategori']),
+                    'asnaf' => trim((string)$row['asnaf']),
+                    'jenisBantuan' => trim((string)$row['jenis_bantuan']),
+                    'telefon' => trim((string)$row['telefon']),
+                    'incomeBefore' => trim((string)$row['income_before']),
+                    'incomeAfter' => trim((string)$row['income_after']),
+                    'status' => trim((string)$row['status']),
+                    'catatan' => trim((string)$row['catatan']),
+                    'programs' => [],
+                    'units' => [],
+                    'sourceFiles' => [],
+                    'sourceRecords' => [],
+                ];
             }
-            $headers = array_map(static fn($value): string => strtoupper(trim($value)), $rows[0]);
-            if (!in_array('NAMA', $headers, true) || !in_array('KAD PENGENALAN', $headers, true) || !in_array('PROGRAM', $headers, true)) {
-                continue;
-            }
-            $nameIndex = array_search('NAMA', $headers, true);
-            $identityIndex = array_search('KAD PENGENALAN', $headers, true);
-            $categoryIndex = array_search('KATEGORI', $headers, true);
-            if ($categoryIndex === false) {
-                $categoryIndex = array_search('KETEGORI', $headers, true);
-            }
-            $asnafIndex = array_search('ASNAF', $headers, true);
-            $jenisBantuanIndex = array_search('JENIS BANTUAN', $headers, true);
-            $telefonIndex = array_search('TELEFON', $headers, true);
-            $incomeBeforeIndex = array_search('PENDAPATAN AWAL/SEBELUM', $headers, true);
-            $incomeAfterIndex = array_search('PENDAPATAN SEMASA/SELEPAS', $headers, true);
-            $statusIndex = array_search('STATUS', $headers, true);
-            $notesIndex = array_search('CATATAN', $headers, true);
-            $programIndex = array_search('PROGRAM', $headers, true);
-            $unitIndex = array_search('UNIT', $headers, true);
-            foreach (array_slice($rows, 1, null, true) as $rowIndex => $row) {
-                $identity = trim($row[$identityIndex] ?? '');
-                if ($identity === '') {
-                    continue;
+            $item = &$participants[$identity];
+            foreach ([
+                'incomeBefore' => $row['income_before'],
+                'incomeAfter' => $row['income_after'],
+                'status' => $row['status'],
+                'catatan' => $row['catatan'],
+                'asnaf' => $row['asnaf'],
+                'jenisBantuan' => $row['jenis_bantuan'],
+                'telefon' => $row['telefon'],
+            ] as $field => $fieldValue) {
+                if ($item[$field] === '' && trim((string)$fieldValue) !== '') {
+                    $item[$field] = trim((string)$fieldValue);
                 }
-                if (!isset($participants[$identity])) {
-                    $participants[$identity] = [
-                        'nama' => trim($row[$nameIndex] ?? ''),
-                        'kadPengenalan' => $identity,
-                        'ketegori' => $categoryIndex !== false ? trim($row[$categoryIndex] ?? '') : '',
-                        'asnaf' => $asnafIndex !== false ? trim($row[$asnafIndex] ?? '') : '',
-                        'jenisBantuan' => $jenisBantuanIndex !== false ? trim($row[$jenisBantuanIndex] ?? '') : '',
-                        'telefon' => $telefonIndex !== false ? trim($row[$telefonIndex] ?? '') : '',
-                        'incomeBefore' => $incomeBeforeIndex !== false ? trim($row[$incomeBeforeIndex] ?? '') : '',
-                        'incomeAfter' => $incomeAfterIndex !== false ? trim($row[$incomeAfterIndex] ?? '') : '',
-                        'status' => $statusIndex !== false ? trim($row[$statusIndex] ?? '') : '',
-                        'catatan' => $notesIndex !== false ? trim($row[$notesIndex] ?? '') : '',
-                        'programs' => [],
-                        'units' => [],
-                        'sourceFiles' => [],
-                        'sourceRecords' => [],
-                    ];
-                }
-                $item = &$participants[$identity];
-                foreach ([
-                    'incomeBefore' => $incomeBeforeIndex,
-                    'incomeAfter' => $incomeAfterIndex,
-                    'status' => $statusIndex,
-                    'catatan' => $notesIndex,
-                    'asnaf' => $asnafIndex,
-                    'jenisBantuan' => $jenisBantuanIndex,
-                    'telefon' => $telefonIndex,
-                ] as $field => $fieldIndex) {
-                    if ($item[$field] === '' && $fieldIndex !== false) {
-                        $item[$field] = trim($row[$fieldIndex] ?? '');
+            }
+            $unit = trim((string)($row['unit_incharge'] ?? ''));
+            if ($unit === '') {
+                $unit = trim((string)$row['unit']);
+            }
+            if ($unit !== '' && !in_array($unit, $item['units'], true)) {
+                $item['units'][] = $unit;
+            }
+            if (!in_array($row['filename'], $item['sourceFiles'], true)) {
+                $item['sourceFiles'][] = $row['filename'];
+            }
+            $item['sourceRecords'][] = [
+                'recordId' => (int)$row['id'],
+                'datasetId' => (int)$row['dataset_id'],
+                'rowIndex' => $row['source_row_index'] === null ? null : (int)$row['source_row_index'],
+                'sourceFile' => $row['filename'],
+            ];
+            $program = trim((string)$row['program']);
+            if ($program !== '') {
+                foreach (explode(',', $program) as $part) {
+                    $part = trim($part);
+                    if ($part !== '' && !in_array($part, $item['programs'], true)) {
+                        $item['programs'][] = $part;
                     }
                 }
-                $unit = trim((string)($dataset['unit_incharge'] ?? ''));
-                if ($unit === '' && $unitIndex !== false) {
-                    $unit = trim($row[$unitIndex] ?? '');
-                }
-                if ($unit !== '' && !in_array($unit, $item['units'], true)) {
-                    $item['units'][] = $unit;
-                }
-                if (!in_array($dataset['filename'], $item['sourceFiles'], true)) {
-                    $item['sourceFiles'][] = $dataset['filename'];
-                }
-                $item['sourceRecords'][] = ['datasetId' => (int)$dataset['id'], 'rowIndex' => $rowIndex, 'sourceFile' => $dataset['filename']];
-                $program = trim($row[$programIndex] ?? '');
-                if ($program !== '') {
-                    foreach (explode(',', $program) as $part) {
-                        $part = trim($part);
-                        if ($part !== '' && !in_array($part, $item['programs'], true)) {
-                            $item['programs'][] = $part;
-                        }
-                    }
-                }
-                unset($item);
             }
+            unset($item);
         }
         $output = [];
         foreach (array_values($participants) as $index => $item) {
@@ -2120,33 +2328,31 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             jsonResponse(['success' => false, 'error' => 'You do not have permission to view recipient records.'], 403);
         }
         $recipients = [];
-        foreach ($pdo->query('SELECT * FROM datasets ORDER BY updated_at DESC')->fetchAll() as $dataset) {
-            if (strtolower((string)($dataset['dataset_type'] ?? '')) === 'usahawan10k') {
-                continue;
-            }
-            if (!is_file($dataset['filepath'])) {
-                continue;
-            }
-            $rows = csvRowsFromFile($dataset['filepath']);
-            if (count($rows) < 2) {
-                continue;
-            }
-            $headers = array_map(static fn($value): string => strtoupper(trim($value)), $rows[0]);
-            $isParticipantDataset = in_array('NAMA', $headers, true) && in_array('KAD PENGENALAN', $headers, true) && in_array('PROGRAM', $headers, true);
-            if ($isParticipantDataset || (!in_array('NAMA', $headers, true) && !in_array('KAD PENGENALAN', $headers, true))) {
-                continue;
-            }
-            $indices = [];
-            foreach (['NAMA', 'KAD PENGENALAN', 'TELEFON', 'EMAIL', 'STATUS', 'CATATAN', 'PIC'] as $field) {
-                $indices[$field] = array_search($field, $headers, true);
-            }
-            $employmentIndex = array_search('PEKERJAAN', $headers, true);
-            if ($employmentIndex === false) {
-                $employmentIndex = array_search('STATUS PEKERJAAN', $headers, true);
-            }
-            foreach (array_slice($rows, 1, null, true) as $rowIndex => $row) {
-                $recipients[] = ['nama' => $indices['NAMA'] !== false ? trim($row[$indices['NAMA']] ?? '') : '', 'kadPengenalan' => $indices['KAD PENGENALAN'] !== false ? trim($row[$indices['KAD PENGENALAN']] ?? '') : '', 'telefon' => $indices['TELEFON'] !== false ? trim($row[$indices['TELEFON']] ?? '') : '', 'email' => $indices['EMAIL'] !== false ? trim($row[$indices['EMAIL']] ?? '') : '', 'status' => $indices['STATUS'] !== false ? trim($row[$indices['STATUS']] ?? '') : '', 'statusPekerjaan' => $employmentIndex !== false ? trim($row[$employmentIndex] ?? '') : '', 'catatan' => $indices['CATATAN'] !== false ? trim($row[$indices['CATATAN']] ?? '') : '', 'pic' => $indices['PIC'] !== false ? trim($row[$indices['PIC']] ?? '') : '', 'sourceFile' => $dataset['filename'], 'datasetId' => (int)$dataset['id'], 'rowIndex' => $rowIndex, 'sourceRecords' => [['datasetId' => (int)$dataset['id'], 'rowIndex' => $rowIndex, 'sourceFile' => $dataset['filename']]]];
-            }
+        $rows = $pdo->query(
+            'SELECT record.*, dataset.filename FROM recipient_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.deleted_at IS NULL ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC'
+        )->fetchAll();
+        foreach ($rows as $row) {
+            $rowIndex = $row['source_row_index'] === null ? null : (int)$row['source_row_index'];
+            $recipients[] = [
+                'recordId' => (int)$row['id'],
+                'nama' => trim((string)$row['nama']),
+                'kadPengenalan' => trim((string)$row['kad_pengenalan']),
+                'telefon' => trim((string)$row['telefon']),
+                'email' => trim((string)$row['email']),
+                'status' => trim((string)$row['status']),
+                'statusPekerjaan' => trim((string)$row['status_pekerjaan']),
+                'catatan' => trim((string)$row['catatan']),
+                'pic' => trim((string)$row['pic']),
+                'sourceFile' => $row['filename'],
+                'datasetId' => (int)$row['dataset_id'],
+                'rowIndex' => $rowIndex,
+                'sourceRecords' => [[
+                    'recordId' => (int)$row['id'],
+                    'datasetId' => (int)$row['dataset_id'],
+                    'rowIndex' => $rowIndex,
+                    'sourceFile' => $row['filename'],
+                ]],
+            ];
         }
         jsonResponse(['success' => true, 'recipients' => $recipients]);
     }
@@ -2155,27 +2361,11 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         $limit = min(max((int)($query['limit'] ?? 1000), 1), 1000);
         $activityUsername = trim((string)$account['display_name']);
         $picUsername = $activityUsername !== '' ? $activityUsername : (string)$account['username'];
-        $statusCount = 0;
-        foreach ($pdo->query('SELECT filepath FROM datasets ORDER BY id')->fetchAll(PDO::FETCH_COLUMN) as $filepath) {
-            if (!is_file($filepath)) {
-                continue;
-            }
-            $rows = csvRowsFromFile($filepath);
-            if ($rows === []) {
-                continue;
-            }
-            $headers = array_map(static fn($value): string => strtolower(trim($value)), $rows[0]);
-            $picIndex = array_search('pic', $headers, true);
-            $statusIndex = array_search('status', $headers, true);
-            if ($picIndex === false || $statusIndex === false) {
-                continue;
-            }
-            foreach (array_slice($rows, 1) as $row) {
-                if (strcasecmp(trim($row[$picIndex] ?? ''), $picUsername) === 0 && trim($row[$statusIndex] ?? '') !== '') {
-                    $statusCount++;
-                }
-            }
-        }
+        $statusStatement = $pdo->prepare(
+            "SELECT (SELECT COUNT(*) FROM recipient_records WHERE deleted_at IS NULL AND LOWER(TRIM(pic)) = LOWER(TRIM(?)) AND TRIM(status) <> '') + (SELECT COUNT(*) FROM participant_records WHERE deleted_at IS NULL AND LOWER(TRIM(pic)) = LOWER(TRIM(?)) AND TRIM(status) <> '')"
+        );
+        $statusStatement->execute([$picUsername, $picUsername]);
+        $statusCount = (int)$statusStatement->fetchColumn();
         $progressStatement = $pdo->prepare(
             "SELECT COALESCE(SUM(progress_change), 0) FROM user_activity WHERE (LOWER(TRIM(username)) IN (LOWER(TRIM(?)), LOWER(TRIM(?))) OR LOWER(TRIM(username)) = 'unknown') AND created_at >= DATE_SUB(NOW(), INTERVAL 1 MONTH)"
         );
@@ -2276,6 +2466,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             $statement = $pdo->prepare("INSERT INTO datasets (name, filename, filepath, row_count, column_count, file_size, dataset_type, unit_incharge, created_at, updated_at, sync_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW(), 'local')");
             $statement->execute([$name, $safeOriginal, $filepath, max(count($rows) - 1, 0), count($rows[0]), strlen($csv), $datasetType, $unitInCharge]);
             $id = (int)$pdo->lastInsertId();
+            importDatasetRecords($pdo, ['id' => $id, 'dataset_type' => $datasetType], $rows);
             recordActivity($pdo, $account['username'], $id, $name, 'dataset_create', null, $datasetType);
             $pdo->commit();
         } catch (Throwable $error) {
@@ -2298,38 +2489,91 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 jsonResponse(['success' => false, 'error' => 'Source dataset not found.'], 404);
             }
             $rows = csvRowsFromFile($dataset['filepath']);
-            $headers = array_map(static fn($value): string => strtoupper(trim($value)), $rows[0] ?? []);
+            $headers = normalizedHeaders($rows[0] ?? []);
             $isParticipantDataset = in_array('NAMA', $headers, true) && in_array('KAD PENGENALAN', $headers, true) && in_array('PROGRAM', $headers, true);
             if ($participant !== $isParticipantDataset) {
                 jsonResponse(['success' => false, 'error' => 'Selected file does not match this page.'], 400);
             }
             $changes = is_array($payload['changes'] ?? null) ? $payload['changes'] : [];
-            $row = array_fill(0, count($headers), '');
-            foreach ($headers as $index => $header) {
-                $key = strtolower(preg_replace('/[^a-z0-9]/i', '', $header) ?? '');
-                $alternates = $header === 'KATEGORI' ? ['kategori', 'ketegori'] : [$key];
-                if ($header === 'KAD PENGENALAN') {
-                    $alternates = ['kadpengenalan', 'kp'];
+            if ($participant) {
+                $identity = trim((string)($changes['kadPengenalan'] ?? $changes['kp'] ?? ''));
+                if ($identity === '') {
+                    jsonResponse(['success' => false, 'error' => 'Kad Pengenalan is required.'], 400);
                 }
-                if ($header === 'JENIS BANTUAN') {
-                    $alternates = ['jenisbantuan', 'jenisBantuan'];
+                $values = [
+                    trim((string)($changes['nama'] ?? '')),
+                    $identity,
+                    trim((string)($changes['ketegori'] ?? $changes['kategori'] ?? '')),
+                    trim((string)($changes['asnaf'] ?? '')),
+                    trim((string)($changes['jenisBantuan'] ?? '')),
+                    trim((string)($changes['telefon'] ?? '')),
+                    trim((string)($changes['incomeBefore'] ?? '')),
+                    trim((string)($changes['incomeAfter'] ?? '')),
+                    trim((string)($changes['status'] ?? '')),
+                    trim((string)($changes['catatan'] ?? '')),
+                    trim((string)($changes['programs'] ?? $changes['program'] ?? '')),
+                    '',
+                    '',
+                ];
+                $insert = $pdo->prepare(
+                    'INSERT INTO participant_records (dataset_id, source_row_index, nama, kad_pengenalan, kategori, asnaf, jenis_bantuan, telefon, income_before, income_after, status, catatan, program, unit, pic) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                );
+            } else {
+                if (
+                    (strtolower((string)($dataset['dataset_type'] ?? '')) === 'usahawan10k')
+                    || (!in_array('NAMA', $headers, true) && !in_array('KAD PENGENALAN', $headers, true))
+                ) {
+                    jsonResponse(['success' => false, 'error' => 'Selected file does not match this page.'], 400);
                 }
-                if ($header === 'PROGRAM') {
-                    $alternates = ['program', 'programs'];
-                }
-                if ($header === 'PEKERJAAN' || $header === 'STATUS PEKERJAAN') {
-                    $alternates = ['pekerjaan', 'statuspekerjaan'];
-                }
-                foreach ($alternates as $alternate) {
-                    if (array_key_exists($alternate, $changes)) {
-                        $row[$index] = (string)$changes[$alternate];
-                        break;
-                    }
-                }
+                $values = [
+                    trim((string)($changes['nama'] ?? '')),
+                    trim((string)($changes['kadPengenalan'] ?? $changes['kp'] ?? '')),
+                    trim((string)($changes['telefon'] ?? '')),
+                    trim((string)($changes['email'] ?? '')),
+                    trim((string)($changes['status'] ?? '')),
+                    trim((string)($changes['statusPekerjaan'] ?? $changes['pekerjaan'] ?? '')),
+                    trim((string)($changes['catatan'] ?? '')),
+                    trim((string)($changes['pic'] ?? '')),
+                ];
+                $insert = $pdo->prepare(
+                    'INSERT INTO recipient_records (dataset_id, source_row_index, nama, kad_pengenalan, telefon, email, status, status_pekerjaan, catatan, pic) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
+                );
             }
-            $rows[] = $row;
-            updateCsvDataset($pdo, $dataset, normalizeRows($rows), $account['username']);
-            jsonResponse(['success' => true, 'datasetId' => (int)$dataset['id']], 201);
+
+            $pdo->beginTransaction();
+            try {
+                $insert->execute([(int)$dataset['id'], ...$values]);
+                $recordId = (int)$pdo->lastInsertId();
+                $columnNames = $participant
+                    ? ['NAMA', 'KAD PENGENALAN', 'KATEGORI', 'ASNAF', 'JENIS BANTUAN', 'TELEFON', 'PENDAPATAN AWAL/SEBELUM', 'PENDAPATAN SEMASA/SELEPAS', 'STATUS', 'CATATAN', 'PROGRAM', 'UNIT', 'PIC']
+                    : ['NAMA', 'KAD PENGENALAN', 'TELEFON', 'EMAIL', 'STATUS', 'PEKERJAAN', 'CATATAN', 'PIC'];
+                foreach ($columnNames as $index => $columnName) {
+                    $value = (string)$values[$index];
+                    if ($value === '') {
+                        continue;
+                    }
+                    $isStatus = $columnName === 'STATUS';
+                    recordActivity(
+                        $pdo,
+                        $account['username'],
+                        (int)$dataset['id'],
+                        (string)$dataset['name'],
+                        $isStatus ? 'status_change' : 'add',
+                        (string)$recordId,
+                        $columnName,
+                        '',
+                        $value,
+                        $isStatus ? 1 : 0
+                    );
+                }
+                $pdo->commit();
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $error;
+            }
+            jsonResponse(['success' => true, 'datasetId' => (int)$dataset['id'], 'recordId' => $recordId], 201);
         }
         editMappedRecord($pdo, $payload, $account['username'], $participant, $method === 'DELETE');
     }
@@ -2353,6 +2597,15 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         }
         if (!in_array($unitInCharge, ['', 'UPP', 'UPU', 'ULK', 'UAK', 'UPA'], true)) {
             jsonResponse(['success' => false, 'error' => 'Invalid unit.'], 400);
+        }
+        if ($datasetType !== (string)$dataset['dataset_type']) {
+            $recordCount = $pdo->prepare(
+                'SELECT (SELECT COUNT(*) FROM recipient_records WHERE dataset_id = ?) + (SELECT COUNT(*) FROM participant_records WHERE dataset_id = ?)'
+            );
+            $recordCount->execute([$datasetId, $datasetId]);
+            if ((int)$recordCount->fetchColumn() > 0) {
+                jsonResponse(['success' => false, 'error' => 'The type of a dataset with linked operational records cannot be changed.'], 409);
+            }
         }
         if ($datasetType === 'usahawan10k') {
             if (!is_file($dataset['filepath'])) {
@@ -2421,6 +2674,16 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         if (!$dataset) {
             jsonResponse(['success' => false, 'error' => 'Dataset not found.'], 404);
         }
+        $recordCount = $pdo->prepare(
+            'SELECT (SELECT COUNT(*) FROM recipient_records WHERE dataset_id = ?) + (SELECT COUNT(*) FROM participant_records WHERE dataset_id = ?)'
+        );
+        $recordCount->execute([(int)$dataset['id'], (int)$dataset['id']]);
+        if ((int)$recordCount->fetchColumn() > 0) {
+            jsonResponse([
+                'success' => false,
+                'error' => 'This normalized CSV archive has linked operational records and cannot be edited. Edit records from their recipient or participant page instead.',
+            ], 409);
+        }
         if (!isset($payload['csv']) || !is_string($payload['csv'])) {
             jsonResponse(['success' => false, 'error' => 'CSV data is required.'], 400);
         }
@@ -2437,6 +2700,20 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         $ids = $path === '/api/datasets' ? ($payload['ids'] ?? []) : [(int)basename($path)];
         if (!is_array($ids) || $ids === []) {
             jsonResponse(['success' => false, 'error' => 'No datasets selected.'], 400);
+        }
+        $selectedIds = array_values(array_filter(array_unique(array_map('intval', $ids)), static fn(int $id): bool => $id > 0));
+        if ($selectedIds !== []) {
+            $placeholders = implode(',', array_fill(0, count($selectedIds), '?'));
+            $recordCount = $pdo->prepare(
+                'SELECT (SELECT COUNT(*) FROM recipient_records WHERE dataset_id IN (' . $placeholders . ')) + (SELECT COUNT(*) FROM participant_records WHERE dataset_id IN (' . $placeholders . '))'
+            );
+            $recordCount->execute([...$selectedIds, ...$selectedIds]);
+            if ((int)$recordCount->fetchColumn() > 0) {
+                jsonResponse([
+                    'success' => false,
+                    'error' => 'One or more selected archives have linked operational records and cannot be deleted.',
+                ], 409);
+            }
         }
         $statement = $pdo->prepare('DELETE FROM datasets WHERE id = ?');
         foreach (array_unique(array_map('intval', $ids)) as $id) {
@@ -4172,7 +4449,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         overflow: visible;
         box-sizing: border-box;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-page-header {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-page-header {
         align-items: center;
         gap: 16px;
         height: auto;
@@ -4182,12 +4459,12 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         overflow: visible;
         box-sizing: border-box;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-page-actions {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-page-actions {
         display: flex;
         align-items: center;
         gap: 8px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action {
         display: grid;
         box-sizing: border-box;
         width: 125px;
@@ -4208,13 +4485,13 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         box-shadow: 0 2px 6px rgba(30, 55, 90, .04);
         transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action:hover {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action:hover {
         transform: translateY(-1px);
         border-color: #cbd7ea;
         color: #172554;
         box-shadow: 0 6px 14px rgba(30, 55, 90, .1);
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action-icon {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action-icon {
         display: inline-grid;
         width: 32px;
         height: 32px;
@@ -4226,35 +4503,35 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         color: #315da8;
         font-size: 14px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action--primary .sku-list-action-icon {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action--primary .sku-list-action-icon {
         background: #eaf7f0;
         color: #248653;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action--excel {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action--excel {
         border-color: #d3eadc;
         color: #237b4b;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action--excel:hover {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action--excel:hover {
         border-color: #b7ddc7;
         color: #185f39;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action--excel .sku-list-action-icon {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action--excel .sku-list-action-icon {
         background: #eaf7f0;
         color: #248653;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action--pdf {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action--pdf {
         border-color: #f0d9dd;
         color: #a92c3b;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action--pdf:hover {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action--pdf:hover {
         border-color: #e9b9c0;
         color: #8f1e2d;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action--pdf .sku-list-action-icon {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action--pdf .sku-list-action-icon {
         background: #fff0f1;
         color: #c43849;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action > span:last-child {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action > span:last-child {
         grid-column: 2;
         grid-row: 1;
         text-align: center;
@@ -4642,24 +4919,25 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         color: #475569 !important;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .budget-row-actions,
-    .bpa-shell-page [data-bpa-list-page="sku"] .budget-row-actions,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .budget-row-actions,
     .bpa-shell-page[data-program-list-unit] .budget-row-actions {
         display: inline-flex;
         align-items: center;
         gap: 6px;
     }
-    .bpa-shell-page [data-bpa-list-page="budget"] table.budget-table tbody td:last-child .budget-row-actions {
+    .bpa-shell-page [data-bpa-list-page="budget"] table.budget-table tbody td:last-child .budget-row-actions,
+    .bpa-shell-page [data-bpa-list-page="agensi"] table.agensi-table tbody td.w-tindakan .budget-row-actions {
         display: flex;
         justify-content: flex-end;
         width: 100%;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .budget-row-actions form,
-    .bpa-shell-page [data-bpa-list-page="sku"] .budget-row-actions form,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .budget-row-actions form,
     .bpa-shell-page[data-program-list-unit] .budget-row-actions form {
         margin: 0;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .budget-row-action,
-    .bpa-shell-page [data-bpa-list-page="sku"] .budget-row-action,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .budget-row-action,
     .bpa-shell-page[data-program-list-unit] .budget-row-action {
         display: inline-grid;
         width: 32px;
@@ -4675,20 +4953,20 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         transition: background .15s ease, border-color .15s ease, color .15s ease;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .budget-row-action:hover,
-    .bpa-shell-page [data-bpa-list-page="sku"] .budget-row-action:hover,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .budget-row-action:hover,
     .bpa-shell-page[data-program-list-unit] .budget-row-action:hover {
         border-color: #aabcf9;
         background: #edf3ff;
         color: #4f6df5;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .budget-row-action--delete,
-    .bpa-shell-page [data-bpa-list-page="sku"] .budget-row-action--delete,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .budget-row-action--delete,
     .bpa-shell-page[data-program-list-unit] .budget-row-action--delete {
         border-color: #f1d5d8;
         color: #c34d55;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .budget-row-action--delete:hover,
-    .bpa-shell-page [data-bpa-list-page="sku"] .budget-row-action--delete:hover,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .budget-row-action--delete:hover,
     .bpa-shell-page[data-program-list-unit] .budget-row-action--delete:hover {
         border-color: #e8b3b8;
         background: #fff1f2;
@@ -4790,7 +5068,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         --bpa-list-accent: #d64553;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] > .card:last-child,
-    .bpa-shell-page [data-bpa-list-page="sku"] > .card:last-child,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) > .card:last-child,
     .bpa-shell-page [data-bpa-list-page="program"] > .card:last-child {
         border-color: #e2e8f0 !important;
         border-radius: 12px !important;
@@ -4800,7 +5078,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         padding: 16px 20px 20px !important;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] table.table,
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table {
         border: 1px solid #e8edf5;
         border-radius: 9px;
         border-collapse: separate;
@@ -4811,7 +5089,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         border-radius: 0;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] table.table thead th,
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table thead th {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table thead th {
         background: #f0f4fb !important;
         border: 0 !important;
         border-bottom: 1px solid #e3e9f2 !important;
@@ -4825,7 +5103,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         vertical-align: middle;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] table.table tbody td,
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table tbody td {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table tbody td {
         border: 0 !important;
         border-bottom: 1px solid #edf0f5 !important;
         color: #5d687b;
@@ -4835,7 +5113,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         vertical-align: middle;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] table.table tbody tr:nth-child(even) td,
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table tbody tr:nth-child(even) td {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table tbody tr:nth-child(even) td {
         background: #f8faff !important;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] table.budget-table tbody tr:nth-child(odd) td {
@@ -4845,20 +5123,20 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         box-shadow: none !important;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] table.table tbody tr:hover td,
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table tbody tr:hover td {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table tbody tr:hover td {
         background: #edf3ff !important;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] table.table tbody tr:last-child td,
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table tbody tr:last-child td {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table tbody tr:last-child td {
         border-bottom: 0 !important;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] table.table .money,
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table .money {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table .money {
         color: #344054;
         font-variant-numeric: tabular-nums;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] table.table tbody tr > td:first-child,
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table tbody tr > td:first-child {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table tbody tr > td:first-child {
         color: #344054;
         font-weight: 600;
     }
@@ -4871,68 +5149,68 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         color: #748096 !important;
         line-height: 1.55;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] > .card:last-child > .card-body {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) > .card:last-child > .card-body {
         padding: 0 !important;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-table-wrapper {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-table-wrapper {
         max-width: 100%;
         overflow-x: auto;
         padding: 16px 20px 20px;
         overscroll-behavior-x: contain;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table {
         width: 100%;
         min-width: 1500px;
         table-layout: fixed;
         border-radius: 0;
     }
     @media (min-width: 769px) {
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table {
             width: 100% !important;
             min-width: 0 !important;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table--actions th:nth-child(1) { width: 5% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table--actions th:nth-child(2) { width: 28% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table--actions th:nth-child(3) { width: 15% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table--actions th:nth-child(4) { width: 12% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table--actions th:nth-child(5) { width: 17% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table--actions th:nth-child(6) { width: 9% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table--actions th:nth-child(7) { width: 14% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table:not(.sku-table--actions) th:nth-child(1) { width: 5% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table:not(.sku-table--actions) th:nth-child(2) { width: 35% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table:not(.sku-table--actions) th:nth-child(3) { width: 16% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table:not(.sku-table--actions) th:nth-child(4) { width: 13% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table:not(.sku-table--actions) th:nth-child(5) { width: 19% !important; }
-        .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table:not(.sku-table--actions) th:nth-child(6) { width: 12% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table--actions th:nth-child(1) { width: 5% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table--actions th:nth-child(2) { width: 28% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table--actions th:nth-child(3) { width: 15% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table--actions th:nth-child(4) { width: 12% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table--actions th:nth-child(5) { width: 17% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table--actions th:nth-child(6) { width: 9% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table--actions th:nth-child(7) { width: 14% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table:not(.sku-table--actions) th:nth-child(1) { width: 5% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table:not(.sku-table--actions) th:nth-child(2) { width: 35% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table:not(.sku-table--actions) th:nth-child(3) { width: 16% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table:not(.sku-table--actions) th:nth-child(4) { width: 13% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table:not(.sku-table--actions) th:nth-child(5) { width: 19% !important; }
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table:not(.sku-table--actions) th:nth-child(6) { width: 12% !important; }
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-table-wrapper {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-table-wrapper {
         padding: 0 !important;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table {
         min-width: 1200px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table .w-aktiviti {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table .w-aktiviti {
         width: 34%;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table tbody td {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table tbody td {
         word-break: normal;
         overflow-wrap: anywhere;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] table.sku-table tbody td.money {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) table.sku-table tbody td.money {
         white-space: nowrap;
         font-size: 11px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .scope-mini,
-    .bpa-shell-page [data-bpa-list-page="sku"] .sub-mini {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .scope-mini,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sub-mini {
         color: #7b8494;
         font-size: 11px;
         line-height: 1.45;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-sasaran-rm {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-sasaran-rm {
         white-space: nowrap;
         font-size: 9.5px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .action-btn {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .action-btn {
         width: 32px;
         height: 32px;
         border-color: #dce4ef;
@@ -4940,16 +5218,16 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         color: #526078;
         transition: background .15s ease, border-color .15s ease, color .15s ease;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .action-btn:hover {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .action-btn:hover {
         border-color: #aabcf9;
         background: #edf3ff;
         color: #4f6df5;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .action-del {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .action-del {
         border-color: #f1d5d8;
         color: #c34d55;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .action-del:hover {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .action-del:hover {
         border-color: #e8b3b8;
         background: #fff1f2;
         color: #b42318;
@@ -5563,13 +5841,13 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         box-shadow: inset 0 0 0 2px rgba(80, 111, 244, .28);
     }
     .bpa-shell-page[data-program-list-unit] .program-unit-filter-card .sku-search-box,
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-search-box,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-search-box,
     .bpa-shell-page [data-bpa-list-page="budget"] .budget-search-box {
         display: flex;
         align-items: center;
     }
     .bpa-shell-page[data-program-list-unit] .program-unit-filter-card .sku-search-box > i,
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-search-box > i,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-search-box > i,
     .bpa-shell-page [data-bpa-list-page="budget"] .budget-search-box > i {
         flex: 0 0 auto;
         margin-left: 14px;
@@ -6032,7 +6310,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
             padding: 0 !important;
         }
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-card {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-card {
         display: flex;
         align-items: center;
         gap: 24px;
@@ -6043,29 +6321,29 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         overflow: visible;
         box-sizing: border-box;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-heading {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-heading {
         flex: 0 1 420px;
         min-width: 220px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-heading h4 {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-heading h4 {
         margin: 0;
         color: #17243b;
         font-size: 14px;
         font-weight: 600;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-heading p {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-heading p {
         margin: 5px 0 0;
         color: #64748b;
         font-size: 12px;
         line-height: 1.5;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-controls {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-controls {
         display: flex;
         flex: 1 1 620px;
         justify-content: flex-end;
         min-width: 0;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-toolbar {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-toolbar {
         display: flex;
         align-items: center;
         flex: 1 1 auto;
@@ -6079,7 +6357,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         box-shadow: 0 4px 12px rgba(15, 23, 42, .04);
         overflow: visible;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-search-box {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-search-box {
         flex: 1 1 auto;
         min-width: 0;
         height: 42px;
@@ -6087,18 +6365,18 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         border-radius: 10px 0 0 10px;
         background: transparent;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-search-box:focus-within {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-search-box:focus-within {
         border-radius: 10px 0 0 10px;
         box-shadow: inset 0 0 0 2px rgba(80, 111, 244, .28);
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-search-box > i,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-search-box > i,
     .bpa-shell-page [data-bpa-list-page="budget"] .budget-search-box > i {
         flex: 0 0 auto;
         margin-left: 14px;
         color: #98a2b3;
         font-size: 14px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-search-box input {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-search-box input {
         width: 100%;
         min-width: 0;
         height: 42px;
@@ -6110,10 +6388,10 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         font: 13px/42px var(--app-font-family);
         box-shadow: none;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-search-box input::placeholder {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-search-box input::placeholder {
         color: #98a2b3;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group {
         display: flex;
         flex: 0 0 auto;
         align-items: center;
@@ -6125,12 +6403,12 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         border-radius: 0 10px 10px 0;
         background: transparent;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group > .custom-select {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group > .custom-select {
         width: 42px;
         min-width: 0;
         flex: 0 0 42px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-select {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-select {
         width: 112px;
         height: 36px;
         padding: 0 28px 0 11px;
@@ -6143,7 +6421,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         font-weight: 600;
         cursor: pointer;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select-button {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select-button {
         display: flex;
         width: 38px;
         height: 34px;
@@ -6161,31 +6439,31 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         font-weight: 600;
         transition: background .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select-button:hover:not(:disabled) {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select-button:hover:not(:disabled) {
         border-color: #cbd6e6;
         background: #fff;
         color: var(--primary-dark);
         box-shadow: 0 3px 8px rgba(15, 23, 42, .06);
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select-button > i {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select-button > i {
         flex: 0 0 auto;
         color: #667085;
         font-size: 18px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select-button:hover:not(:disabled) > i {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select-button:hover:not(:disabled) > i {
         color: var(--primary-dark);
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select-button::after {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select-button::after {
         right: 5px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select-button[data-icon-only="true"]::after {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select-button[data-icon-only="true"]::after {
         display: none;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select.show .custom-select-button {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select.show .custom-select-button {
         border-radius: 6px;
         background: #fff;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select-menu {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select-menu {
         left: auto;
         right: 0;
         box-sizing: border-box;
@@ -6197,7 +6475,11 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         color: #172033;
         box-shadow: 0 10px 26px rgba(15, 23, 42, .14);
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select-option {
+    .bpa-shell-page [data-bpa-list-page="agensi"] .sku-filter-group > .custom-select:has(#agensiCompanyFilter) .custom-select-menu {
+        width: min(360px, calc(100vw - 32px));
+        min-width: min(360px, calc(100vw - 32px));
+    }
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select-option {
         min-height: 34px;
         padding: 8px 10px;
         color: #172033;
@@ -6205,22 +6487,22 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         line-height: 18px;
         white-space: nowrap;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select-option:hover,
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group .custom-select-option.active {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select-option:hover,
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group .custom-select-option.active {
         background: #eef4ff;
         color: #3155c8;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-table-card {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-table-card {
         overflow: hidden;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-current-total {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-current-total {
         color: #526078;
         font-weight: 700;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-table-card.sku-table-enter {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-table-card.sku-table-enter {
         animation: bpa-dashboard-fade-in-up .45s cubic-bezier(.2, .75, .25, 1) both;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-table-header {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-table-header {
         display: flex;
         min-height: 76px;
         align-items: center;
@@ -6230,20 +6512,20 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         border-bottom: 1px solid #e7ebf2;
         background: linear-gradient(180deg, #fff, #fbfcff);
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-table-header h5 {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-table-header h5 {
         margin: 0;
         color: #111844;
         font-size: 15px;
         font-weight: 600;
         letter-spacing: -.01em;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-table-header span {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-table-header span {
         display: block;
         margin-top: 4px;
         color: #7288ae;
         font-size: 11px;
     }
-    .bpa-shell-page [data-bpa-list-page="sku"] .sku-table-header .sku-record-count {
+    .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-table-header .sku-record-count {
         flex: 0 0 auto;
         margin: 0;
         padding: 6px 10px;
@@ -6264,20 +6546,20 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
             gap: 14px;
             padding: 16px;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-card {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-card {
             height: auto;
             align-items: stretch;
             flex-direction: column;
             gap: 14px;
             padding: 16px;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-heading,
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-controls {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-heading,
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-controls {
             flex: 0 0 auto;
             width: 100%;
             min-width: 0;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-toolbar {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-toolbar {
             width: 100%;
             max-width: none;
         }
@@ -6325,16 +6607,16 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
             right: auto;
             left: 0;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-page-header {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-page-header {
             height: auto;
             min-height: 0;
             padding: 0;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-page-actions {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-page-actions {
             flex-wrap: wrap;
             width: 100%;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-list-action {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-list-action {
             flex: 1 1 125px;
         }
         .bpa-shell-page [data-bpa-list-page="budget"] .budget-page-header {
@@ -6378,7 +6660,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
             flex-wrap: wrap;
             padding: 4px;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-toolbar {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-toolbar {
             height: auto;
             flex-wrap: wrap;
             padding: 4px;
@@ -6388,7 +6670,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
             height: 40px;
             border-radius: 8px;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-search-box {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-search-box {
             flex: 1 0 100%;
             height: 40px;
             border-radius: 8px;
@@ -6399,7 +6681,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
             width: auto;
             height: 40px;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-filter-group {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-filter-group {
             flex: 0 0 auto;
             justify-content: flex-end;
             width: 100%;
@@ -6426,13 +6708,13 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         .bpa-shell-page [data-bpa-list-page="budget"] .budget-table-header {
             padding: 16px;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-table-header {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-table-header {
             padding: 16px;
         }
         .bpa-shell-page [data-bpa-list-page="budget"] .budget-table-note {
             margin: 12px;
         }
-        .bpa-shell-page [data-bpa-list-page="sku"] .sku-table-wrapper {
+        .bpa-shell-page :is([data-bpa-list-page="sku"], [data-bpa-list-page="agensi"]) .sku-table-wrapper {
             padding: 0 !important;
         }
         .bpa-shell-page [data-bpa-list-page="program"] .row.g-3.mb-3 > .col-md {

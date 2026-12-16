@@ -31,6 +31,14 @@
     width: min(1180px, calc(100vw - 32px));
 }
 
+.bpa-create-dialog--agensi {
+    width: min(1120px, calc(100vw - 32px));
+    height: min(860px, calc(100dvh - 40px));
+    max-height: calc(100dvh - 40px);
+    flex-direction: column;
+    overflow: hidden;
+}
+
 .bpa-create-dialog--budget-edit {
     width: min(720px, calc(100vw - 32px));
 }
@@ -369,7 +377,7 @@
 }
 
 .bpa-shell-page.dashboard-page .bpa-upp-dashboard-title-copy.bpa-dashboard-title-enter {
-    animation: bpa-dashboard-title-fade-in-up .45s cubic-bezier(.2, .75, .25, 1) both;
+    animation: bpa-dashboard-title-fade-in-up .35s cubic-bezier(.2, .75, .25, 1) both;
 }
 
 @keyframes bpa-dashboard-title-fade-in-up {
@@ -386,7 +394,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .bpa-shell-page.dashboard-page .bpa-upp-dashboard-title-copy.bpa-dashboard-title-enter {
-        animation-duration: .35s;
+        animation-duration: .18s;
     }
 }
 
@@ -663,11 +671,11 @@
 }
 
 .recipient-participant-shell .bpa-dashboard-title-enter {
-    animation: recipient-participant-bpa-fade-in-up .45s cubic-bezier(.2, .75, .25, 1) both;
+    animation: recipient-participant-bpa-fade-in-up .35s cubic-bezier(.2, .75, .25, 1) both;
 }
 
 .recipient-participant-shell .bpa-dashboard-content-enter {
-    animation: recipient-participant-bpa-fade-in-up .75s cubic-bezier(.2, .75, .25, 1) both;
+    animation: recipient-participant-bpa-fade-in-up .35s cubic-bezier(.2, .75, .25, 1) both;
     animation-delay: var(--bpa-dashboard-toolbar-enter-delay, 0ms);
 }
 
@@ -698,9 +706,22 @@
     text-align: center;
 }
 
-.recipient-participant-shell .recipient-participant-loading:not(.recipient-participant-load-error),
 .recipient-participant-shell .recipient-page #recipientLoading:not(.recipient-participant-data-error),
 .recipient-participant-shell .participant-page #participantLoading:not(.recipient-participant-data-error) {
+    display: none !important;
+}
+
+.recipient-participant-shell .recipient-participant-loading:not(.recipient-participant-load-error) {
+    display: block !important;
+}
+
+.recipient-participant-shell .recipient-page.data-content-pending #recipientLoading:not(.recipient-participant-data-error),
+.recipient-participant-shell .participant-page.data-content-pending #participantLoading:not(.recipient-participant-data-error) {
+    display: block !important;
+}
+
+.recipient-participant-shell .recipient-page.data-content-pending #recipientTableWrapper,
+.recipient-participant-shell .participant-page.data-content-pending #participantTableWrapper {
     display: none !important;
 }
 
@@ -841,7 +862,7 @@
 }
 
 .bpa-shell-page.dashboard-page .bpa-upp-program-chart-back-button.bpa-upp-back-button-enter {
-    animation: bpa-upp-back-button-enter .45s cubic-bezier(.2, .75, .25, 1) both;
+    animation: bpa-upp-back-button-enter .35s cubic-bezier(.2, .75, .25, 1) both;
 }
 
 .bpa-shell-page.dashboard-page .bpa-upp-chart-header-text-enter {
@@ -873,12 +894,27 @@
 }
 
 .bpa-shell-page .bpa-upp-pic-action {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: auto;
+    height: 44px;
+    flex: 0 0 auto;
+}
+
+.bpa-shell-page .bpa-upp-pic-action > .bpa-upp-recipient-filter-action {
     position: relative;
     display: block;
     box-sizing: border-box;
     width: 115px;
     height: 44px;
     flex: 0 0 115px;
+}
+
+.bpa-shell-page .bpa-upp-pic-action > .bpa-upp-recipient-category-action {
+    width: 145px;
+    flex-basis: 145px;
 }
 
 .bpa-upp-pic-action .pic-control,
@@ -920,6 +956,7 @@
     font-size: 13px;
     font-weight: 700;
     text-align: center;
+    white-space: nowrap;
     box-shadow: 0 2px 6px rgba(30, 55, 90, .04);
     transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
 }
@@ -953,8 +990,8 @@
 
     .bpa-upp-dashboard-actions,
     .bpa-shell-page .bpa-upp-pic-action {
-        width: 115px;
-        flex-basis: 115px;
+        width: auto;
+        flex-basis: auto;
     }
 
     .bpa-upp-dashboard-actions {
@@ -2067,8 +2104,8 @@
 
 .bpa-shell-page.dashboard-page .dashboard-legend-content-enter,
 .bpa-shell-page.bpa-dashboard-content .dashboard-legend-content-enter {
-    animation: bpa-upp-legend-content-enter .4s ease both;
-    animation-duration: .4s !important;
+    animation: bpa-upp-legend-content-enter .35s ease both;
+    animation-duration: .35s !important;
     animation-delay: var(--dashboard-legend-enter-delay, 0ms);
 }
 
@@ -2085,11 +2122,11 @@
 }
 
 .bpa-shell-page.dashboard-page .bpa-upp-mode-title-enter {
-    animation: bpa-upp-fade-in-up .45s cubic-bezier(.2, .75, .25, 1) both;
+    animation: bpa-upp-fade-in-up .35s cubic-bezier(.2, .75, .25, 1) both;
 }
 
 .bpa-shell-page.dashboard-page .bpa-upp-mode-control-enter {
-    animation: bpa-upp-fade-in-up .6s cubic-bezier(.2, .75, .25, 1) both;
+    animation: bpa-upp-fade-in-up .35s cubic-bezier(.2, .75, .25, 1) both;
     animation-delay: var(--bpa-upp-mode-enter-delay, 0ms);
 }
 
@@ -4254,8 +4291,8 @@ body {
 
     .main-content.page-transition {
         opacity: 0;
-        transition: opacity .26s cubic-bezier(.22, .61, .36, 1),
-            width .25s ease, margin-left .25s ease;
+        transition: opacity .2s cubic-bezier(.22, .61, .36, 1),
+            width .2s ease, margin-left .2s ease;
     }
 
     .main-content.page-transition.is-visible {
@@ -10906,8 +10943,8 @@ body::-webkit-scrollbar,
 
 .main-content.page-transition {
     opacity: 0;
-    transition: opacity .26s cubic-bezier(.22, .61, .36, 1),
-        width .25s ease, margin-left .25s ease;
+    transition: opacity .2s cubic-bezier(.22, .61, .36, 1),
+        width .2s ease, margin-left .2s ease;
 }
 
 .main-content.page-transition.is-visible {
@@ -10917,8 +10954,8 @@ body::-webkit-scrollbar,
 .main-content#page-content {
     visibility: hidden;
     opacity: 0;
-    transition: opacity .26s cubic-bezier(.22, .61, .36, 1),
-        width .25s ease, margin-left .25s ease;
+    transition: opacity .2s cubic-bezier(.22, .61, .36, 1),
+        width .2s ease, margin-left .2s ease;
 }
 
 .main-content#page-content.is-visible {
@@ -10948,7 +10985,7 @@ body.app-sidebar-page-navigation #page-content :is(
 
 @media (prefers-reduced-motion: reduce) {
     .main-content#page-content.page-transition {
-        transition: opacity .14s ease, width .25s ease, margin-left .25s ease;
+        transition: opacity .14s ease, width .14s ease, margin-left .14s ease;
     }
 }
 
@@ -11565,6 +11602,7 @@ body.create-account-document {
 @media (max-width: 600px) {
     .bpa-create-dialog,
     .bpa-create-dialog--sku,
+    .bpa-create-dialog--agensi,
     .bpa-create-dialog--program {
         width: calc(100vw - 16px);
         max-height: calc(100dvh - 16px);
@@ -11600,6 +11638,270 @@ body.create-account-document {
     .delete-confirmation,
     .form-card {
         padding: 20px;
+    }
+}
+
+.bpa-agensi-form-page {
+    margin: 0;
+    padding: 0;
+}
+
+.bpa-agensi-form-section-title {
+    margin: 8px 0 0;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-color);
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.bpa-agensi-form-section-icon {
+    display: inline-grid;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
+    place-items: center;
+    border-radius: 9px;
+    background: #edf2ff;
+    color: var(--primary);
+    font-size: 14px;
+}
+
+.bpa-create-dialog--agensi .bpa-agensi-form-section-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0 0 14px;
+    padding-bottom: 11px;
+}
+
+.bpa-create-dialog--agensi .bpa-create-dialog__body {
+    min-height: 0;
+    max-height: none;
+    flex: 1 1 auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.bpa-agensi-modal-form {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+}
+
+.bpa-agensi-form-section {
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid var(--border-color);
+    border-radius: 13px;
+    background: var(--bg-card);
+    box-shadow: 0 3px 12px rgba(30, 55, 90, .035);
+}
+
+.bpa-agensi-form-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.bpa-agensi-form-grid--checkboxes {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.bpa-agensi-form-grid > .bpa-agensi-form-field {
+    box-sizing: border-box;
+    width: auto !important;
+    max-width: none;
+    min-width: 0;
+    margin: 0;
+    padding: 0 !important;
+    flex: none;
+}
+
+.bpa-agensi-form-field--half {
+    grid-column: span 2;
+}
+
+.bpa-agensi-form-field--three-quarter {
+    grid-column: span 3;
+}
+
+.bpa-agensi-form-field--full {
+    grid-column: 1 / -1;
+}
+
+.bpa-create-dialog--agensi .bpa-agensi-modal-form .form-label {
+    display: block;
+    margin-bottom: 7px;
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.bpa-create-dialog--agensi .bpa-agensi-modal-form .form-control,
+.bpa-create-dialog--agensi .bpa-agensi-modal-form .form-select {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    padding: 9px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background-color: #fff;
+    color: var(--text-primary);
+    font: 13px/22px var(--app-font-family);
+}
+
+.bpa-agensi-company-combobox {
+    position: relative;
+    min-width: 0;
+}
+
+.bpa-create-dialog--agensi .bpa-agensi-company-combobox .form-control {
+    padding-right: 42px;
+}
+
+.bpa-agensi-company-toggle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: grid;
+    width: 42px;
+    height: 42px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 0 8px 8px 0;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.bpa-agensi-company-toggle::after {
+    width: 7px;
+    height: 7px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    content: "";
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform .15s ease;
+}
+
+.bpa-agensi-company-toggle:hover:not(:disabled) {
+    color: var(--text-primary);
+}
+
+.bpa-agensi-company-toggle:focus-visible {
+    outline: 2px solid rgba(79, 109, 245, .5);
+    outline-offset: -4px;
+}
+
+.bpa-agensi-company-toggle:disabled {
+    cursor: not-allowed;
+    opacity: .5;
+}
+
+.bpa-agensi-company-combobox.is-open {
+    z-index: 3;
+}
+
+.bpa-agensi-company-combobox.is-open .bpa-agensi-company-toggle::after {
+    transform: translateY(2px) rotate(225deg);
+}
+
+.bpa-agensi-company-combobox .custom-select-menu {
+    top: calc(100% + 7px);
+    right: 0;
+    left: 0;
+    z-index: 1200;
+    display: none;
+    width: 100%;
+}
+
+.bpa-agensi-company-combobox.is-open .custom-select-menu {
+    display: block;
+}
+
+.bpa-agensi-company-combobox .custom-select-option[style*="display: none"] {
+    display: none !important;
+}
+
+.bpa-create-dialog--agensi .bpa-agensi-modal-form .form-control:focus,
+.bpa-create-dialog--agensi .bpa-agensi-modal-form .form-select:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(79, 109, 245, .12);
+}
+
+.bpa-create-dialog--agensi .bpa-agensi-modal-form textarea.form-control {
+    min-height: 92px;
+    line-height: 1.5;
+    resize: vertical;
+}
+
+.bpa-create-dialog--agensi .bpa-agensi-modal-form .form-check {
+    min-height: 42px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+}
+
+.bpa-create-dialog--agensi .bpa-agensi-modal-form .form-check-input {
+    float: none;
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.bpa-create-dialog--agensi .bpa-agensi-modal-form .form-check-label {
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.bpa-create-dialog--agensi > .bpa-budget-modal-footer {
+    flex: 0 0 auto;
+}
+
+@media (max-width: 850px) {
+    .bpa-agensi-form-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .bpa-agensi-form-grid--checkboxes {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .bpa-agensi-form-field--three-quarter {
+        grid-column: span 2;
+    }
+
+    .bpa-agensi-form-field--full {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 600px) {
+    .bpa-create-dialog--agensi {
+        height: calc(100dvh - 16px);
+        max-height: calc(100dvh - 16px);
+    }
+
+    .bpa-agensi-form-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .bpa-agensi-form-grid--checkboxes {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .bpa-agensi-form-field--half,
+    .bpa-agensi-form-field--three-quarter,
+    .bpa-agensi-form-field--full {
+        grid-column: 1;
+    }
+
+    .bpa-agensi-form-section {
+        padding: 14px;
     }
 }
 

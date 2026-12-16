@@ -20,7 +20,7 @@
     let addSuggestions = null, addSuggestionInputId = null, addSuggestionKey = null;
     let addSuggestionMatches = [], addSuggestionActiveIndex = -1, addSuggestionPositionHandler = null;
 
-    const rowKey = row => `${row.datasetId}:${row.rowIndex}`;
+    const rowKey = row => String(row.recordId ?? `${row.datasetId}:${row.rowIndex}`);
     const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g, c => (
         { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
     ));
@@ -209,6 +209,8 @@
                 filters[key] = filter;
             }
         });
+        const pekerjaanFilter = params.get("pekerjaan");
+        if (pekerjaanFilter) filters.statusPekerjaan = pekerjaanFilter;
         window.hasUnsavedTableChanges = () =>
             pendingChanges.size > 0 ||
             Boolean(currentEdit && currentEdit.cell.querySelector(".inline-edit-input")?.value !== currentEdit.oldValue);
@@ -326,12 +328,13 @@
         });
     }
     async function load() {
+        loadDatasets().catch(error);
         try {
             const response = await fetch("/api/penerima-bantuan");
             if (!response.ok) throw new Error("Gagal memuatkan penerima");
             data = (await response.json()).recipients || [];
             refreshValueOptions($("recipientAddPIC"), "pic");
-            await loadDatasets(); buildColumns(); buildFilters(); apply();
+            buildColumns(); buildFilters(); apply();
         } catch (e) {
             error(e);
             const node = $("recipientLoading");
@@ -904,12 +907,24 @@
                 }
             }
             if (action.type === "add" && !redo) {
-                const row = data.find(r => value(r, "nama") === value(action.changes, "nama") && value(r, "kadPengenalan") === value(action.changes, "kadPengenalan"));
-                if (row) await api("DELETE", { record: { datasetId: row.datasetId, rowIndex: row.rowIndex } });
+                if (action.recordId) await api("DELETE", { record: { recordId: action.recordId } });
             }
-            if (action.type === "add" && redo) await api("POST", { datasetId: action.datasetId, changes: action.changes });
-            if (action.type === "delete" && redo) for (const row of action.rows) await api("DELETE", { record: { datasetId: row.datasetId, rowIndex: row.rowIndex } });
-            if (action.type === "delete" && !redo) for (const row of action.rows) await api("POST", { datasetId: row.datasetId, changes: row });
+            if (action.type === "add" && redo) {
+                const result = await api("POST", { datasetId: action.datasetId, changes: action.changes });
+                action.recordId = result.recordId;
+            }
+            if (action.type === "delete" && redo) {
+                for (const row of action.rows) {
+                    await api("DELETE", { record: { recordId: row.restoredRecordId || row.recordId } });
+                    row.restoredRecordId = null;
+                }
+            }
+            if (action.type === "delete" && !redo) {
+                for (const row of action.rows) {
+                    const result = await api("POST", { datasetId: row.datasetId, changes: row });
+                    row.restoredRecordId = result.recordId;
+                }
+            }
             (redo ? undoStack : redoStack).push(action);
             if (action.type === "changes") render();
             else await load();
@@ -962,7 +977,12 @@
         const fields = [["nama", "recipientAddNama"], ["kadPengenalan", "recipientAddKP"], ["telefon", "recipientAddTelefon"], ["email", "recipientAddEmail"], ["status", "recipientAddStatus"], ["statusPekerjaan", "recipientAddStatusPekerjaan"], ["pic", "recipientAddPIC"], ["catatan", "recipientAddCatatan"]];
         const changes = {}; fields.forEach(([key, id]) => { const input = $(id); changes[key] = input ? input.value : ""; });
         const datasetId = $("recipientAddDataset") && $("recipientAddDataset").value;
-        try { await api("POST", { datasetId, changes }); historyPush({ type: "add", datasetId, changes }); closeAdd(); await load(); }
+        try {
+            const result = await api("POST", { datasetId, changes });
+            historyPush({ type: "add", datasetId, changes, recordId: result.recordId });
+            closeAdd();
+            await load();
+        }
         catch (e) { error(e); }
     }
     async function exportToExcel() {
@@ -1006,7 +1026,7 @@
         const button = $("recipientConfirmDelete");
         button.disabled = true;
         try {
-            await api("DELETE", { record: { datasetId: row.datasetId, rowIndex: row.rowIndex } });
+            await api("DELETE", { record: { recordId: row.recordId } });
             historyPush({ type: "delete", rows: [Object.assign({}, row)] });
             closeDeleteConfirmation();
             await load();
@@ -1030,7 +1050,7 @@
         }
         try {
             for (const { row, key, next } of pendingChanges.values()) {
-                await api("PUT", { record: { datasetId: row.datasetId, rowIndex: row.rowIndex }, changes: { [key]: next } });
+                await api("PUT", { record: { recordId: row.recordId }, changes: { [key]: next } });
             }
             pendingChanges.clear();
             render();

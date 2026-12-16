@@ -18,6 +18,7 @@ let participantYearDefaultInitialized = false;
 let dashboardMode = "recipients";
 let recipientRows = [];
 let recipientRowsLoaded = false;
+let uppRecipientChartCategory = "status";
 let participantRows = [];
 let dashboardRowsLoaded = false;
 let participantRowsLoaded = false;
@@ -1867,7 +1868,8 @@ async function loadCombinedRecipientData(
                 recipient.email || "",
                 recipient.status || "",
                 recipient.catatan || "",
-                recipient.pic || ""
+                recipient.pic || "",
+                recipient.statusPekerjaan || ""
             ]);
             recipientRowsLoaded = true;
         }
@@ -2788,19 +2790,22 @@ function renderCategoryLegend(
     }
 }
 
-function getUppRecipientStatusEntries() {
+function getUppRecipientCategoryEntries() {
     const counts = new Map();
     const rows = selectedPIC
         ? recipientRows.filter(row => String(row[6] ?? "").trim() === selectedPIC)
         : recipientRows;
+    const categoryIndex = uppRecipientChartCategory === "pekerjaan" ? 7 : 4;
 
     rows.forEach(row => {
-        String(row[4] ?? "")
-            .split(",")
-            .map(status => status.trim())
+        const value = String(row[categoryIndex] ?? "").trim();
+        const categories = uppRecipientChartCategory === "pekerjaan"
+            ? [value]
+            : value.split(",").map(status => status.trim());
+        categories
             .filter(Boolean)
-            .forEach(status => {
-                counts.set(status, (counts.get(status) || 0) + 1);
+            .forEach(category => {
+                counts.set(category, (counts.get(category) || 0) + 1);
             });
     });
 
@@ -2809,11 +2814,12 @@ function getUppRecipientStatusEntries() {
     );
 }
 
-function openUppRecipientChartFilter(status) {
-    const params = new URLSearchParams({
-        status: normalizeFilterValue(status),
-        view: "recipients"
-    });
+function openUppRecipientChartFilter(category) {
+    const filterName = uppRecipientChartCategory === "pekerjaan"
+        ? "pekerjaan"
+        : "status";
+    const params = new URLSearchParams({ view: "recipients" });
+    params.set(filterName, normalizeFilterValue(category));
     if (selectedPIC) params.set("pic", selectedPIC);
     window.dispatchEvent(new CustomEvent("app:navigate", {
         detail: { url: `/penerima-peserta?${params.toString()}` }
@@ -2823,6 +2829,15 @@ function openUppRecipientChartFilter(status) {
 function renderUppRecipientDashboardLegend(entries) {
     const list = document.getElementById("uppRecipientDashboardLegendList");
     if (!list) return;
+
+    const categoryLabel = uppRecipientChartCategory === "pekerjaan"
+        ? "Pekerjaan"
+        : "Status";
+    const legendTitle = document.querySelector(
+        "#uppRecipientLegendSection .stat-label"
+    );
+    if (legendTitle) legendTitle.textContent = categoryLabel.toLocaleUpperCase();
+    list.setAttribute("aria-label", `${categoryLabel} penerima dan jumlah`);
 
     const total = entries.reduce((sum, [, count]) => sum + count, 0);
     const colors = chartColors(entries.map(([label]) => label), "recipients");
@@ -2870,10 +2885,29 @@ function getUppRecipientChart(canvas, chart) {
 
 function updateUppRecipientDashboardCharts(animate = false) {
     if (!recipientRowsLoaded || !isUppStackedChartsEnabled()) return;
+    const categorySelect = document.getElementById("uppRecipientChartCategorySelect");
+    if (categorySelect) {
+        uppRecipientChartCategory = categorySelect.value === "pekerjaan"
+            ? "pekerjaan"
+            : "status";
+    }
 
     const section = document.getElementById("uppRecipientChartsSection");
     const participantPage = section?.closest('[data-bpa-unit-dashboard-page="peserta"]');
     if (!section || participantPage?.hidden) return;
+    const categoryLabel = uppRecipientChartCategory === "pekerjaan"
+        ? "Pekerjaan"
+        : "Status";
+    const lowerCategoryLabel = categoryLabel.toLocaleLowerCase();
+    [
+        ["uppRecipientPieTitle", `Taburan ${categoryLabel} Penerima Bantuan`],
+        ["uppRecipientPieDescription", `Peratus dan jumlah penerima bagi setiap ${lowerCategoryLabel}.`],
+        ["uppRecipientBarTitle", `Bilangan Penerima Mengikut ${categoryLabel}`],
+        ["uppRecipientBarDescription", `Jumlah penerima bantuan dalam setiap kategori ${lowerCategoryLabel}.`]
+    ].forEach(([id, text]) => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = text;
+    });
 
     const filteredRows = selectedPIC
         ? recipientRows.filter(row => String(row[6] ?? "").trim() === selectedPIC)
@@ -2896,7 +2930,7 @@ function updateUppRecipientDashboardCharts(animate = false) {
     }
 
     if (participantPage.dataset.uppChartView === "penerima") {
-        const entries = getUppRecipientStatusEntries();
+        const entries = getUppRecipientCategoryEntries();
         renderUppRecipientDashboardLegend(entries);
         updateUppDashboardChartView("penerima");
         return;
@@ -2917,7 +2951,7 @@ function updateUppRecipientDashboardCharts(animate = false) {
         throw new Error("Komponen carta penerima UPP tidak lengkap.");
     }
 
-    const entries = getUppRecipientStatusEntries();
+    const entries = getUppRecipientCategoryEntries();
     const labels = entries.map(([label]) => label);
     const values = entries.map(([, count]) => count);
     const colors = chartColors(labels, "recipients");
@@ -2933,8 +2967,8 @@ function updateUppRecipientDashboardCharts(animate = false) {
     }
 
     const pieChartClick = (event, elements) => {
-        const status = entries[elements[0]?.index]?.[0];
-        if (status) openUppRecipientChartFilter(status);
+        const category = entries[elements[0]?.index]?.[0];
+        if (category) openUppRecipientChartFilter(category);
     };
     const pieChartTooltip = context => {
         const percentage = total ? (context.parsed / total * 100).toFixed(1) : "0.0";
@@ -2993,8 +3027,8 @@ function updateUppRecipientDashboardCharts(animate = false) {
     }
 
     const barChartClick = (event, elements) => {
-        const status = entries[elements[0]?.index]?.[0];
-        if (status) openUppRecipientChartFilter(status);
+        const category = entries[elements[0]?.index]?.[0];
+        if (category) openUppRecipientChartFilter(category);
     };
     uppRecipientBarChart = getUppRecipientChart(barCanvas, uppRecipientBarChart);
     if (uppRecipientBarChart) {
@@ -3109,7 +3143,8 @@ function loadUppRecipientDashboardCharts() {
                 recipient.email || "",
                 recipient.status || "",
                 recipient.catatan || "",
-                recipient.pic || ""
+                recipient.pic || "",
+                recipient.statusPekerjaan || ""
             ]);
             recipientRowsLoaded = true;
             renderCharts();
@@ -3129,6 +3164,7 @@ function loadUppRecipientDashboardCharts() {
 }
 
 window.loadUppRecipientDashboardCharts = loadUppRecipientDashboardCharts;
+window.updateUppRecipientDashboardCharts = updateUppRecipientDashboardCharts;
 
 function animateDashboardLegendContent(force = false) {
     if (!dashboardLegendList || dashboardLegendList.closest("[hidden]")) return;
@@ -3225,7 +3261,27 @@ function updateUppDashboardChartView(view) {
     }
     if (view !== "penerima" || !recipientRowsLoaded) return false;
 
-    const entries = getUppRecipientStatusEntries();
+    const entries = getUppRecipientCategoryEntries();
+    const categoryLabel = uppRecipientChartCategory === "pekerjaan"
+        ? "Pekerjaan"
+        : "Status";
+    [
+        ["pieChartTitle", `Taburan ${categoryLabel} Penerima Bantuan`],
+        ["pieChartDescription", `Peratus dan jumlah penerima bagi setiap ${categoryLabel.toLocaleLowerCase()}.`],
+        ["barChartTitle", `Bilangan Penerima Mengikut ${categoryLabel}`],
+        ["barChartDescription", `Jumlah penerima bantuan dalam setiap kategori ${categoryLabel.toLocaleLowerCase()}.`]
+    ].forEach(([id, text]) => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = text;
+    });
+    const recipientChartDescription = document.querySelector(
+        ".bpa-upp-participant-chart-header > div:first-child > span"
+    );
+    if (recipientChartDescription) {
+        const lowerCategoryLabel = categoryLabel.toLocaleLowerCase();
+        recipientChartDescription.textContent =
+            `Taburan ${lowerCategoryLabel} dan bilangan penerima bantuan mengikut ${lowerCategoryLabel}.`;
+    }
     const labels = entries.map(([label]) => label);
     const values = entries.map(([, count]) => count);
     const colors = chartColors(labels, "recipients");
@@ -3233,8 +3289,8 @@ function updateUppDashboardChartView(view) {
     pieChart.setActiveElements([]);
     pieChart.tooltip?.setActiveElements([], { x: 0, y: 0 });
     pieChart.options.onClick = (event, elements) => {
-        const status = entries[elements[0]?.index]?.[0];
-        if (status) openUppRecipientChartFilter(status);
+        const category = entries[elements[0]?.index]?.[0];
+        if (category) openUppRecipientChartFilter(category);
     };
     pieChart.options.animation = {
         ...pieChart.options.animation,
@@ -3257,8 +3313,8 @@ function updateUppDashboardChartView(view) {
     barChart.setActiveElements([]);
     barChart.tooltip?.setActiveElements([], { x: 0, y: 0 });
     barChart.options.onClick = (event, elements) => {
-        const status = entries[elements[0]?.index]?.[0];
-        if (status) openUppRecipientChartFilter(status);
+        const category = entries[elements[0]?.index]?.[0];
+        if (category) openUppRecipientChartFilter(category);
     };
     barChart.options.animation = {
         ...barChart.options.animation,
@@ -3270,7 +3326,7 @@ function updateUppDashboardChartView(view) {
     barChart.data.labels = labels;
     barChart.data.datasets[0].data = values;
     barChart.data.datasets[0].backgroundColor = colors;
-    barChartViewKey = `upp-recipient:${selectedPIC}`;
+    barChartViewKey = `upp-recipient:${selectedPIC}:${uppRecipientChartCategory}`;
     barChart.update();
 
     updatePieTotal(total);

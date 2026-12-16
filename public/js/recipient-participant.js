@@ -107,7 +107,7 @@
         usahawan10kResetHook = null;
     }
 
-    function animateBpaElement(element, className, delay = 0, duration = 750) {
+    function animateBpaElement(element, className, delay = 0, duration = 350) {
         const previousAnimation = entranceTimers.get(element);
         if (previousAnimation) {
             window.clearTimeout(previousAnimation.timer);
@@ -152,15 +152,15 @@
         const tableCard = panel.querySelector(".recipient-table-card, .participant-table-card");
 
         if (title?.getClientRects().length) {
-            animateBpaElement(title, "bpa-dashboard-title-enter", 0, 450);
+            animateBpaElement(title, "bpa-dashboard-title-enter", 0, 350);
         }
         [searchText, searchInput].forEach(element => {
             if (element?.getClientRects().length) {
-                animateBpaElement(element, "bpa-dashboard-content-enter", 70);
+                animateBpaElement(element, "bpa-dashboard-content-enter", 40);
             }
         });
         if (tableCard?.getClientRects().length) {
-            animateBpaElement(tableCard, "bpa-dashboard-content-enter", 140);
+            animateBpaElement(tableCard, "bpa-dashboard-content-enter", 80);
         }
     }
 

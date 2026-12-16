@@ -132,14 +132,20 @@ let bpaAppAlertTimer = null;
             deltaY *= window.innerHeight;
         }
 
-        const control = event.target instanceof Element
-            ? event.target.closest("select, input[type='number'], input[type='range']")
+        const numberInput = event.target instanceof Element
+            ? event.target.closest("input[type='number']")
             : null;
-        if (control) return;
+        const control = event.target instanceof Element
+            ? event.target.closest("select, input[type='range']")
+            : null;
+        if (control || (numberInput && !numberInput.closest(".bpa-create-dialog--agensi"))) return;
 
         const targetX = findScrollableTarget(event.target, "x", deltaX);
         const targetY = findScrollableTarget(event.target, "y", deltaY);
-        if (!targetX && !targetY) return;
+        if (!targetX && !targetY) {
+            if (numberInput) event.preventDefault();
+            return;
+        }
 
         event.preventDefault();
         if (targetX) queueScroll(targetX, "x", deltaX * scrollFactor);
@@ -1636,7 +1642,7 @@ function animateBpaProgramListElement(
                     { opacity: 1, transform: "translateY(0)" }
                 ],
                 {
-                    duration: reducedMotion ? 350 : (className === "bpa-dashboard-content-enter" ? 750 : 600),
+                    duration: reducedMotion ? 180 : 350,
                     delay,
                     easing: "cubic-bezier(.2, .75, .25, 1)",
                     fill: "both"
@@ -1745,7 +1751,7 @@ function animateBpaProgramListTransition(root, previousRoot) {
     ].filter(Boolean);
 
     sections.forEach((section, index) => {
-        animateBpaProgramListElement(section, "bpa-dashboard-content-enter", 140 + index * 90);
+        animateBpaProgramListElement(section, "bpa-dashboard-content-enter", 80 + index * 45);
     });
 }
 
@@ -2081,8 +2087,8 @@ function animateBpaUnitDashboardPageEntry(
                 { opacity: 1, transform: "translateY(0)" }
             ],
             {
-                duration: reducedMotion ? 180 : 420,
-                delay: reducedMotion ? 0 : index * 45,
+                duration: reducedMotion ? 180 : 350,
+                delay: reducedMotion ? 0 : index * 35,
                 easing: "cubic-bezier(.2, .75, .25, 1)",
                 fill: "both"
             }
@@ -3642,7 +3648,7 @@ function animateBpaDashboardYearSections(root) {
     const sections = getBpaDashboardYearSections(root);
 
     sections.forEach((section, index) => {
-        animateBpaProgramListElement(section, "bpa-dashboard-content-enter", index * 90);
+        animateBpaProgramListElement(section, "bpa-dashboard-content-enter", index * 45);
     });
 }
 
@@ -3681,8 +3687,8 @@ function animateDashboardEntryElements(elements) {
                     { opacity: 1, transform: "translateY(0)" }
                 ],
                 {
-                    duration: useReducedMotion ? 250 : 750,
-                    delay: index * 100,
+                    duration: useReducedMotion ? 180 : 350,
+                    delay: index * 40,
                     easing: "cubic-bezier(.2, .75, .25, 1)",
                     fill: "both"
                 }
@@ -3755,7 +3761,7 @@ function animateBpaUppParticipantToolbarControls(root) {
         animateBpaProgramListElement(
             control,
             "bpa-dashboard-toolbar-control-enter",
-            index * 70,
+            index * 35,
             { immediate: true }
         );
     });
@@ -3942,8 +3948,8 @@ function animatePageEntry(root) {
                 { opacity: 1, transform: "translateY(0)" }
             ],
             {
-                duration: reducedMotion ? 250 : 750,
-                delay: index * 55,
+                duration: reducedMotion ? 180 : 350,
+                delay: index * 35,
                 easing: "cubic-bezier(.2, .75, .25, 1)",
                 fill: "both"
             }
@@ -4269,8 +4275,12 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
 
             if (picControl) {
                 const action = document.createElement("div");
-                action.className = "bpa-admin-action bpa-upp-pic-action";
-                action.setAttribute("aria-label", "Tapis mengikut PIC");
+                action.className = "bpa-upp-pic-action";
+                action.setAttribute("role", "group");
+                action.setAttribute("aria-label", "Tapis carta penerima");
+                const picAction = document.createElement("div");
+                picAction.className = "bpa-admin-action bpa-upp-recipient-filter-action bpa-upp-recipient-pic-action";
+                picAction.setAttribute("aria-label", "Tapis mengikut PIC");
                 const picSelect = picControl.querySelector("select");
                 if (picSelect) {
                     picSelect.dataset.emptyLabel = "PIC";
@@ -4286,7 +4296,33 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
                 const label = document.createElement("span");
                 label.className = "bpa-upp-pic-label";
                 label.textContent = "PIC";
-                action.append(icon, label, picControl);
+                picAction.append(icon, label, picControl);
+
+                const categoryAction = document.createElement("div");
+                categoryAction.className = "bpa-admin-action bpa-upp-recipient-filter-action bpa-upp-recipient-category-action";
+                categoryAction.setAttribute("aria-label", "Papar penerima mengikut kategori");
+                const categoryIcon = document.createElement("span");
+                categoryIcon.className = "bpa-admin-action-icon";
+                categoryIcon.setAttribute("aria-hidden", "true");
+                categoryIcon.innerHTML = '<i class="bi bi-briefcase" aria-hidden="true"></i>';
+                const categorySelect = document.createElement("select");
+                categorySelect.id = "uppRecipientChartCategorySelect";
+                categorySelect.className = "form-select";
+                categorySelect.setAttribute("aria-label", "Papar carta penerima mengikut");
+                categorySelect.addEventListener("change", () => {
+                    window.updateUppRecipientDashboardCharts?.(true);
+                });
+                [
+                    ["status", "Status"],
+                    ["pekerjaan", "Pekerjaan"]
+                ].forEach(([value, optionLabel]) => {
+                    const option = document.createElement("option");
+                    option.value = value;
+                    option.textContent = optionLabel;
+                    categorySelect.appendChild(option);
+                });
+                categoryAction.append(categoryIcon, categorySelect);
+                action.append(picAction, categoryAction);
                 action.style.display = isParticipantsMode ? "none" : "";
                 actions.append(action);
             }
@@ -4377,16 +4413,23 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             if (bpaDashboardActivePage === "peserta") {
                 const animateIncomingChartNumbers =
                     isUnitToUnitTransition && previousUnit !== "UPP";
+                const animateParticipantCardsOnEntry = () => {
+                    if (isUnitToUnitTransition) return;
+                    animateBpaDashboardParticipantCards(root, {
+                        includeDashboardCards: true
+                    });
+                };
+                if (pageContent?.classList.contains("is-visible")) {
+                    animateParticipantCardsOnEntry();
+                }
                 if (animateIncomingChartNumbers) {
                     window.bpaDashboardUnitEntryNumberTransition = true;
                 }
                 try {
                     const dataLoaded = await ensureUppDashboardData(root, "participants");
                     if (dataLoaded) {
-                        if (!isUnitToUnitTransition) {
-                            animateBpaDashboardParticipantCards(root, {
-                                includeDashboardCards: true
-                            });
+                        if (!pageContent?.classList.contains("is-visible")) {
+                            animateParticipantCardsOnEntry();
                         }
                         window.animateDashboardLegendContent?.(true);
                     }
@@ -5210,6 +5253,247 @@ function prepareBpaUnitProgramModal(dialog, mode) {
     initializeUnitProgramDatePicker(form);
 }
 
+function prepareBpaAgensiModal(dialog) {
+    const body = dialog.querySelector(".bpa-create-dialog__body");
+    const form = body?.querySelector(".bpa-agensi-form-page form");
+    if (!form) return;
+
+    const sections = [
+        { title: "Maklumat Agensi", icon: "bi-card-text", fields: [] },
+        { title: "Maklumat Kontrak", icon: "bi-file-earmark-text", fields: [] },
+        { title: "Perlanjutan Kontrak", icon: "bi-arrow-repeat", fields: [] },
+        { title: "Maklumat Tambahan", icon: "bi-info-circle", fields: [] }
+    ];
+    const sectionsByTitle = new Map(sections.map(section => [section.title, section]));
+    let currentSection = sections[0];
+    const hiddenFormElements = [];
+
+    for (const child of [...form.children]) {
+        const sectionHeading = child.querySelector(".bpa-agensi-form-section-title");
+        if (sectionHeading) {
+            currentSection = sectionsByTitle.get(sectionHeading.textContent.trim()) || currentSection;
+            child.remove();
+            continue;
+        }
+
+        const controls = [...child.querySelectorAll("input, select, textarea")];
+        const control = controls.find(item => item.type !== "hidden");
+        if (control && ["tahun", "unit_id"].includes(control.name)) {
+            const hiddenControl = document.createElement("input");
+            hiddenControl.type = "hidden";
+            hiddenControl.name = control.name;
+            hiddenControl.value = control.value;
+            hiddenFormElements.push(hiddenControl);
+            child.remove();
+            continue;
+        }
+
+        if (control) {
+            child.classList.add("bpa-agensi-form-field");
+            if (child.classList.contains("col-12")) {
+                child.classList.add("bpa-agensi-form-field--full");
+            } else if (child.classList.contains("col-md-9")) {
+                child.classList.add("bpa-agensi-form-field--three-quarter");
+            } else if (child.classList.contains("col-md-6")) {
+                child.classList.add("bpa-agensi-form-field--half");
+            }
+            if (control.name === "nama_program" || control.name === "nama_syarikat") {
+                child.classList.add("bpa-agensi-form-field--wide");
+            }
+            currentSection.fields.push(child);
+        } else if (controls.length || child.matches('input[type="hidden"]')) {
+            hiddenFormElements.push(child);
+        }
+    }
+
+    const sectionElements = sections
+        .filter(section => section.fields.length)
+        .map(section => {
+            const sectionElement = document.createElement("section");
+            sectionElement.className = "bpa-agensi-form-section";
+            const heading = document.createElement("h3");
+            heading.className = "bpa-agensi-form-section-title";
+            const icon = document.createElement("span");
+            icon.className = "bpa-agensi-form-section-icon";
+            icon.setAttribute("aria-hidden", "true");
+            icon.innerHTML = `<i class="bi ${section.icon}"></i>`;
+            const title = document.createElement("span");
+            title.textContent = section.title;
+            heading.append(icon, title);
+            const grid = document.createElement("div");
+            grid.className = "bpa-agensi-form-grid";
+            if (section.title === "Maklumat Tambahan") {
+                grid.classList.add("bpa-agensi-form-grid--checkboxes");
+            }
+            grid.append(...section.fields);
+            sectionElement.append(heading, grid);
+            return sectionElement;
+        });
+
+    form.id = "bpa-agensi-form";
+    form.classList.remove("row", "g-3");
+    form.classList.add("bpa-agensi-modal-form");
+    form.replaceChildren(...hiddenFormElements, ...sectionElements);
+}
+
+function getAgensiCompanyDropdownOptions(wrapper) {
+    return [...wrapper.querySelectorAll("[data-agensi-company-option]")];
+}
+
+function closeAgensiCompanyDropdown(wrapper) {
+    const input = wrapper.querySelector("[data-agensi-company-input]");
+    const toggle = wrapper.querySelector(".bpa-agensi-company-toggle");
+    wrapper.classList.remove("is-open");
+    wrapper.dataset.activeIndex = "-1";
+    input?.setAttribute("aria-expanded", "false");
+    input?.removeAttribute("aria-activedescendant");
+    toggle?.setAttribute("aria-expanded", "false");
+    getAgensiCompanyDropdownOptions(wrapper).forEach(option => {
+        option.classList.remove("active");
+        option.setAttribute("aria-selected", "false");
+    });
+}
+
+function filterAgensiCompanyDropdown(wrapper, query = "", showAll = false) {
+    const input = wrapper.querySelector("[data-agensi-company-input]");
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    const visibleOptions = [];
+    getAgensiCompanyDropdownOptions(wrapper).forEach(option => {
+        const matches = showAll || !normalizedQuery ||
+            option.dataset.value.toLocaleLowerCase().includes(normalizedQuery);
+        option.style.display = matches ? "block" : "none";
+        option.classList.remove("active");
+        option.setAttribute("aria-selected", "false");
+        if (matches) visibleOptions.push(option);
+    });
+    wrapper.dataset.activeIndex = "-1";
+    input?.removeAttribute("aria-activedescendant");
+    if (visibleOptions.length === 0) {
+        closeAgensiCompanyDropdown(wrapper);
+        return [];
+    }
+
+    wrapper.classList.add("is-open");
+    input?.setAttribute("aria-expanded", "true");
+    wrapper.querySelector(".bpa-agensi-company-toggle")
+        ?.setAttribute("aria-expanded", "true");
+    return visibleOptions;
+}
+
+function setActiveAgensiCompanyOption(wrapper, index) {
+    const input = wrapper.querySelector("[data-agensi-company-input]");
+    const visibleOptions = getAgensiCompanyDropdownOptions(wrapper)
+        .filter(option => option.style.display !== "none");
+    if (visibleOptions.length === 0) return;
+
+    const activeIndex = (index + visibleOptions.length) % visibleOptions.length;
+    const activeOption = visibleOptions[activeIndex];
+    wrapper.dataset.activeIndex = String(activeIndex);
+    input?.setAttribute("aria-activedescendant", activeOption.id);
+    visibleOptions.forEach((option, optionIndex) => {
+        const active = optionIndex === activeIndex;
+        option.classList.toggle("active", active);
+        option.setAttribute("aria-selected", String(active));
+    });
+    activeOption.scrollIntoView({ block: "nearest" });
+}
+
+function selectAgensiCompanyOption(wrapper, option) {
+    const input = wrapper.querySelector("[data-agensi-company-input]");
+    if (!input) return;
+    input.value = option.dataset.value || option.textContent.trim();
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    closeAgensiCompanyDropdown(wrapper);
+}
+
+document.addEventListener("mousedown", event => {
+    if (event.target instanceof Element && event.target.closest("[data-agensi-company-option]")) {
+        event.preventDefault();
+    }
+});
+
+document.addEventListener("focusin", event => {
+    if (!(event.target instanceof Element)) return;
+    const wrapper = event.target.closest("[data-agensi-company-combobox]");
+    document.querySelectorAll("[data-agensi-company-combobox].is-open").forEach(openWrapper => {
+        if (openWrapper !== wrapper) closeAgensiCompanyDropdown(openWrapper);
+    });
+    if (wrapper && event.target.matches("[data-agensi-company-input]")) {
+        filterAgensiCompanyDropdown(wrapper, "", true);
+    }
+});
+
+document.addEventListener("input", event => {
+    if (!(event.target instanceof Element) || !event.target.matches("[data-agensi-company-input]")) return;
+    const wrapper = event.target.closest("[data-agensi-company-combobox]");
+    if (wrapper) filterAgensiCompanyDropdown(wrapper, event.target.value);
+});
+
+document.addEventListener("click", event => {
+    if (!(event.target instanceof Element)) return;
+    const wrapper = event.target.closest("[data-agensi-company-combobox]");
+    if (!wrapper) {
+        document.querySelectorAll("[data-agensi-company-combobox].is-open")
+            .forEach(closeAgensiCompanyDropdown);
+        return;
+    }
+
+    const option = event.target.closest("[data-agensi-company-option]");
+    if (option) {
+        event.preventDefault();
+        selectAgensiCompanyOption(wrapper, option);
+        return;
+    }
+
+    const toggle = event.target.closest(".bpa-agensi-company-toggle");
+    if (toggle && !toggle.disabled) {
+        event.preventDefault();
+        if (wrapper.classList.contains("is-open")) {
+            closeAgensiCompanyDropdown(wrapper);
+        } else {
+            filterAgensiCompanyDropdown(wrapper, "", true);
+            wrapper.querySelector("[data-agensi-company-input]")?.focus();
+        }
+        return;
+    }
+
+    if (event.target.matches("[data-agensi-company-input]") && !wrapper.classList.contains("is-open")) {
+        filterAgensiCompanyDropdown(wrapper, "", true);
+    }
+});
+
+document.addEventListener("keydown", event => {
+    if (!(event.target instanceof Element) || !event.target.matches("[data-agensi-company-input]")) return;
+    const wrapper = event.target.closest("[data-agensi-company-combobox]");
+    if (!wrapper) return;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (!wrapper.classList.contains("is-open")) {
+            filterAgensiCompanyDropdown(wrapper, "", true);
+        }
+        const currentIndex = Number(wrapper.dataset.activeIndex || "-1");
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        const nextIndex = currentIndex < 0
+            ? direction > 0
+                ? 0
+                : getAgensiCompanyDropdownOptions(wrapper)
+                    .filter(option => option.style.display !== "none").length - 1
+            : currentIndex + direction;
+        setActiveAgensiCompanyOption(wrapper, nextIndex);
+    } else if (
+        event.key === "Enter" &&
+        wrapper.classList.contains("is-open") &&
+        Number(wrapper.dataset.activeIndex || "-1") >= 0
+    ) {
+        event.preventDefault();
+        const visibleOptions = getAgensiCompanyDropdownOptions(wrapper)
+            .filter(option => option.style.display !== "none");
+        const option = visibleOptions[Number(wrapper.dataset.activeIndex)];
+        if (option) selectAgensiCompanyOption(wrapper, option);
+    }
+});
+
 async function submitBpaAddForm(form) {
     const modal = bpaAddModal;
     if (!modal) return;
@@ -5243,16 +5527,23 @@ async function submitBpaAddForm(form) {
             const refreshUrl = new URL(returnUrl);
             const isBudgetForm = ["/bpa/admin/bajet_add", "/bpa/admin/bajet_edit"].includes(submittedPath);
             const isSkuForm = ["/bpa/admin/sku_add", "/bpa/admin/sku_edit"].includes(submittedPath);
+            const isAgensiForm = ["/bpa/admin/agensi_add", "/bpa/admin/agensi_edit"].includes(submittedPath);
             await closeBpaAddModal();
-            if (isBudgetForm || isSkuForm) {
+            if (isBudgetForm || isSkuForm || isAgensiForm) {
+                if (isAgensiForm && result.record) {
+                    refreshUrl.searchParams.set("tahun", String(result.record.tahun));
+                    refreshUrl.searchParams.set("unit_id", String(result.record.unit_id));
+                }
                 const listRefreshed = isSkuForm
                     ? await updateSkuFilterResults(refreshUrl, { updateAddress: true })
-                    : await updateBudgetFilterResults(refreshUrl, {
-                        updateAddress: submittedPath === "/bpa/admin/bajet_add"
-                    });
+                    : isAgensiForm
+                        ? await updateAgensiFilterResults(refreshUrl, { updateAddress: true })
+                        : await updateBudgetFilterResults(refreshUrl, {
+                            updateAddress: submittedPath === "/bpa/admin/bajet_add"
+                        });
                 if (!listRefreshed) {
                     showBpaAppAlert(
-                        `${result.message || (isSkuForm ? "SKU berjaya dikemaskini." : "Bajet berjaya dikemaskini.")} Senarai gagal dikemas kini.`,
+                        `${result.message || (isAgensiForm ? "Agensi berjaya disimpan." : isSkuForm ? "SKU berjaya dikemaskini." : "Bajet berjaya dikemaskini.")} Senarai gagal dikemas kini.`,
                         "danger"
                     );
                     return;
@@ -5263,7 +5554,9 @@ async function submitBpaAddForm(form) {
                         "/bpa/admin/bajet_add": "Bajet berjaya ditambah.",
                         "/bpa/admin/bajet_edit": "Bajet berjaya dikemaskini.",
                         "/bpa/admin/sku_add": "SKU berjaya ditambah.",
-                        "/bpa/admin/sku_edit": "SKU berjaya dikemaskini."
+                        "/bpa/admin/sku_edit": "SKU berjaya dikemaskini.",
+                        "/bpa/admin/agensi_add": "Agensi berjaya ditambah.",
+                        "/bpa/admin/agensi_edit": "Agensi berjaya dikemaskini."
                     }[submittedPath] || "Disimpan")
                 );
                 return;
@@ -5316,6 +5609,7 @@ async function submitBpaAddForm(form) {
         body.innerHTML = main.innerHTML;
         moveBpaModalFooter(bpaAddModal.dialog);
         prepareBpaSkuModal(bpaAddModal.dialog);
+        prepareBpaAgensiModal(bpaAddModal.dialog);
         const unitProgramMode = getBpaUnitProgramModalMode(submittedPath);
         if (unitProgramMode === "add" || unitProgramMode === "edit") {
             prepareBpaUnitProgramModal(bpaAddModal.dialog, unitProgramMode);
@@ -5357,6 +5651,8 @@ async function openBpaAddModal(url, trigger) {
         "/bpa/admin/bajet_edit": "Edit Bajet",
         "/bpa/admin/sku_add": "Tambah SKU",
         "/bpa/admin/sku_edit": "Edit SKU",
+        "/bpa/admin/agensi_add": "Tambah Agensi",
+        "/bpa/admin/agensi_edit": "Edit Agensi",
         "/bpa/upp/program_add": "Tambah Program UPP",
         "/bpa/uak/program_add": "Tambah Program UAK",
         "/bpa/upu/program_add": "Tambah Program UPU",
@@ -5382,7 +5678,7 @@ async function openBpaAddModal(url, trigger) {
     const subtitle = main.querySelector("[data-bpa-modal-subtitle]")?.dataset.bpaModalSubtitle || "";
     resolveBpaPageLinks(main, target.href);
     const dialog = document.createElement("dialog");
-    dialog.className = `bpa-create-dialog${["/bpa/admin/sku_add", "/bpa/admin/sku_edit"].includes(targetPathname) ? " bpa-create-dialog--sku" : ""}${targetPathname === "/bpa/admin/bajet_edit" ? " bpa-create-dialog--budget-edit" : ""}${isProgramModal ? " bpa-create-dialog--program" : ""}${isUnitProgramModal ? ` bpa-create-dialog--unit-program bpa-create-dialog--unit-program-${unitProgramMode}` : ""}`;
+    dialog.className = `bpa-create-dialog${["/bpa/admin/sku_add", "/bpa/admin/sku_edit"].includes(targetPathname) ? " bpa-create-dialog--sku" : ""}${["/bpa/admin/agensi_add", "/bpa/admin/agensi_edit"].includes(targetPathname) ? " bpa-create-dialog--agensi bpa-create-dialog--structured" : ""}${targetPathname === "/bpa/admin/bajet_edit" ? " bpa-create-dialog--budget-edit" : ""}${isProgramModal ? " bpa-create-dialog--program" : ""}${isUnitProgramModal ? ` bpa-create-dialog--unit-program bpa-create-dialog--unit-program-${unitProgramMode}` : ""}`;
     dialog.setAttribute("aria-labelledby", "bpa-create-dialog-title");
     dialog.innerHTML = `
         <header class="bpa-create-dialog__header">
@@ -5400,6 +5696,7 @@ async function openBpaAddModal(url, trigger) {
     moveBpaModalFooter(dialog);
     prepareBpaSkuModal(dialog);
     prepareBpaSkuEditModal(dialog);
+    prepareBpaAgensiModal(dialog);
     if (isUnitProgramModal) prepareBpaUnitProgramModal(dialog, unitProgramMode);
     addBpaFormAction(dialog, target.href);
 
@@ -5407,7 +5704,7 @@ async function openBpaAddModal(url, trigger) {
         dialog,
         url: target.href,
         trigger,
-        returnUrl: isProgramModal || ["/bpa/admin/bajet_add", "/bpa/admin/bajet_edit", "/bpa/admin/sku_add", "/bpa/admin/sku_edit"].includes(targetPathname)
+        returnUrl: isProgramModal || ["/bpa/admin/bajet_add", "/bpa/admin/bajet_edit", "/bpa/admin/sku_add", "/bpa/admin/sku_edit", "/bpa/admin/agensi_add", "/bpa/admin/agensi_edit"].includes(targetPathname)
             ? window.location.href
             : null,
         previousStyles: [...document.querySelectorAll("style[data-bpa-page-style]")]
@@ -5420,6 +5717,15 @@ async function openBpaAddModal(url, trigger) {
     });
     dialog.addEventListener("keydown", event => {
         if (event.key === "Escape") {
+            const companyDropdown = event.target instanceof Element
+                ? event.target.closest("[data-agensi-company-combobox]")
+                : null;
+            if (companyDropdown?.classList.contains("is-open")) {
+                event.preventDefault();
+                event.stopPropagation();
+                closeAgensiCompanyDropdown(companyDropdown);
+                return;
+            }
             event.preventDefault();
             closeBpaAddModal();
         }
@@ -5582,6 +5888,7 @@ async function navigateTo(url, replace = false) {
         "/bpa/dashboard",
         "/bpa/admin/bajet_list",
         "/bpa/admin/sku_list",
+        "/bpa/admin/agensi_list",
         "/bpa/admin/user_list",
         "/bpa/admin/user_edit",
         "/bpa/laporan/program_list"
@@ -5857,7 +6164,9 @@ document.addEventListener("click", event => {
         "/bpa/admin/bajet_add",
         "/bpa/admin/bajet_edit",
         "/bpa/admin/sku_add",
-        "/bpa/admin/sku_edit"
+        "/bpa/admin/sku_edit",
+        "/bpa/admin/agensi_add",
+        "/bpa/admin/agensi_edit"
     ].includes(targetPathname) || isBpaUnitProgramAddPath(targetPathname);
     if (
         (!isBpaFormPage && !isBpaProgramModalPath(targetPathname)) ||
@@ -5921,6 +6230,9 @@ document.addEventListener("click", event => {
 let skuFilterTimer = null;
 let skuFilterController = null;
 let restoringSkuFilterControls = false;
+let agensiFilterTimer = null;
+let agensiFilterController = null;
+let restoringAgensiFilterControls = false;
 
 async function updateSkuFilterResults(target, { updateAddress = true, replaceHistory = false } = {}) {
     const form = document.querySelector("[data-sku-filter-form]");
@@ -6011,6 +6323,92 @@ async function updateSkuFilterResults(target, { updateAddress = true, replaceHis
     } finally {
         if (skuFilterController === controller) {
             skuFilterController = null;
+            page.querySelector(".sku-table-card")?.removeAttribute("aria-busy");
+        }
+    }
+}
+
+async function updateAgensiFilterResults(target, { updateAddress = true, replaceHistory = false } = {}) {
+    const form = document.querySelector("[data-agensi-filter-form]");
+    const page = form?.closest('[data-bpa-list-page="agensi"]');
+    const table = page?.querySelector(".sku-table-card");
+    if (!form || !page || !table) {
+        throw new Error("Agensi filter results could not be found.");
+    }
+
+    agensiFilterController?.abort();
+    const controller = new AbortController();
+    agensiFilterController = controller;
+    table.setAttribute("aria-busy", "true");
+
+    try {
+        const response = await fetch(`${target.pathname}${target.search}`, {
+            signal: controller.signal,
+            headers: { "X-Requested-With": "XMLHttpRequest" }
+        });
+        if (!response.ok) {
+            throw new Error(`Agensi filter request failed with status ${response.status}.`);
+        }
+
+        const markup = await response.text();
+        const documentFromResponse = new DOMParser().parseFromString(markup, "text/html");
+        const updatedPage = documentFromResponse.querySelector('[data-bpa-list-page="agensi"]');
+        const updatedForm = updatedPage?.querySelector("[data-agensi-filter-form]");
+        const updatedTable = updatedPage?.querySelector(".sku-table-card");
+        if (!updatedForm || !updatedTable) {
+            throw new Error("Agensi filter response did not contain updated results.");
+        }
+        if (controller.signal.aborted) return false;
+
+        const scrollContainer = document.querySelector("#page-content") || page;
+        const scrollTop = scrollContainer.scrollTop;
+        page.querySelector("[data-agensi-filter-error]")?.remove();
+
+        const currentSearch = form.querySelector("input[name='q']");
+        const updatedSearch = updatedForm.querySelector("input[name='q']");
+        if (currentSearch && updatedSearch) currentSearch.value = updatedSearch.value;
+
+        restoringAgensiFilterControls = true;
+        try {
+            form.querySelectorAll("select").forEach(select => {
+                const updatedSelect = Array.from(updatedForm.querySelectorAll("select"))
+                    .find(option => option.name === select.name);
+                if (!updatedSelect) return;
+                select.replaceChildren(
+                    ...Array.from(updatedSelect.options, option => option.cloneNode(true))
+                );
+                select.value = updatedSelect.value;
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+            });
+        } finally {
+            restoringAgensiFilterControls = false;
+        }
+
+        updatedTable.classList.add("sku-table-enter");
+        table.replaceWith(updatedTable);
+        scrollContainer.scrollTop = scrollTop;
+        window.requestAnimationFrame(() => {
+            if (scrollContainer.isConnected) scrollContainer.scrollTop = scrollTop;
+        });
+
+        if (updateAddress && target.href !== window.location.href) {
+            updateHistory(target, replaceHistory);
+        }
+        return true;
+    } catch (error) {
+        if (error.name === "AbortError") return false;
+        console.error("Agensi filter error:", error);
+        const status = document.createElement("div");
+        status.className = "alert alert-danger py-2 mb-3";
+        status.setAttribute("role", "alert");
+        status.dataset.agensiFilterError = "";
+        status.textContent = "Penapis Agensi gagal dimuatkan. Sila cuba lagi.";
+        page.querySelector("[data-agensi-filter-error]")?.remove();
+        page.insertBefore(status, page.querySelector(".sku-table-card"));
+        return false;
+    } finally {
+        if (agensiFilterController === controller) {
+            agensiFilterController = null;
             page.querySelector(".sku-table-card")?.removeAttribute("aria-busy");
         }
     }
@@ -6203,6 +6601,48 @@ async function deleteSku(form) {
     }
 }
 
+async function deleteAgensi(form) {
+    if (!await confirmBpaDelete({
+        titleText: "Padam Agensi?",
+        messageText: "Adakah anda pasti mahu memadam rekod Agensi ini? Tindakan ini tidak boleh dibuat asal."
+    })) return;
+
+    const submitButton = form.querySelector('button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
+    let deleted = false;
+
+    try {
+        const response = await fetch(form.action || window.location.href, {
+            method: "POST",
+            body: new FormData(form),
+            headers: { "X-Requested-With": "XMLHttpRequest" }
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || "Gagal padam Agensi.");
+        }
+        deleted = true;
+
+        const refreshed = await updateAgensiFilterResults(new URL(window.location.href), {
+            updateAddress: false
+        });
+        if (!refreshed) {
+            throw new Error("Agensi berjaya dipadam, tetapi senarai gagal dikemas kini.");
+        }
+        showBpaAppAlert(result.message || "Agensi berjaya dipadam.", "success");
+    } catch (error) {
+        console.error("Agensi delete error:", error);
+        showBpaAppAlert(
+            deleted
+                ? "Agensi berjaya dipadam, tetapi senarai gagal dikemas kini."
+                : error.message || "Gagal padam Agensi.",
+            "danger"
+        );
+    } finally {
+        if (submitButton?.isConnected) submitButton.disabled = false;
+    }
+}
+
 document.addEventListener("input", event => {
     const skuInput = event.target instanceof Element
         ? event.target.closest("[data-sku-filter-form] input[name='q']")
@@ -6211,6 +6651,17 @@ document.addEventListener("input", event => {
         window.clearTimeout(skuFilterTimer);
         skuFilterTimer = window.setTimeout(() => {
             skuInput.form?.requestSubmit();
+        }, 300);
+        return;
+    }
+
+    const agensiInput = event.target instanceof Element
+        ? event.target.closest("[data-agensi-filter-form] input[name='q']")
+        : null;
+    if (agensiInput) {
+        window.clearTimeout(agensiFilterTimer);
+        agensiFilterTimer = window.setTimeout(() => {
+            agensiInput.form?.requestSubmit();
         }, 300);
         return;
     }
@@ -6237,6 +6688,16 @@ document.addEventListener("change", event => {
         return;
     }
 
+    const agensiControl = event.target instanceof Element
+        ? event.target.closest("[data-agensi-filter-form] select")
+        : null;
+    if (agensiControl) {
+        if (restoringAgensiFilterControls) return;
+        window.clearTimeout(agensiFilterTimer);
+        agensiControl.form?.requestSubmit();
+        return;
+    }
+
     if (restoringBudgetFilterControls) return;
     const control = event.target instanceof Element
         ? event.target.closest("[data-budget-filter-form] select")
@@ -6252,6 +6713,12 @@ document.addEventListener("submit", event => {
     if (form instanceof HTMLFormElement && form.matches("[data-sku-delete-form]")) {
         event.preventDefault();
         deleteSku(form);
+        return;
+    }
+
+    if (form instanceof HTMLFormElement && form.matches("[data-agensi-delete-form]")) {
+        event.preventDefault();
+        deleteAgensi(form);
         return;
     }
 
@@ -6272,6 +6739,17 @@ document.addEventListener("submit", event => {
         return;
     }
 
+    if (form instanceof HTMLFormElement && form.matches("[data-agensi-filter-form]")) {
+        event.preventDefault();
+        window.clearTimeout(agensiFilterTimer);
+        const target = new URL(form.action || window.location.href, window.location.href);
+        target.search = new URLSearchParams(new FormData(form)).toString();
+        updateAgensiFilterResults(target).catch(error => {
+            console.error("Agensi filter error:", error);
+        });
+        return;
+    }
+
     if (!(form instanceof HTMLFormElement) || !form.matches("[data-budget-filter-form]")) return;
 
     event.preventDefault();
@@ -6285,6 +6763,15 @@ document.addEventListener("submit", event => {
 
 window.addEventListener("popstate", () => {
     if (bpaAddModal) closeBpaAddModal();
+    if (
+        window.location.pathname.endsWith("/bpa/admin/agensi_list") &&
+        document.querySelector("[data-agensi-filter-form]")
+    ) {
+        updateAgensiFilterResults(new URL(window.location.href), { updateAddress: false }).catch(error => {
+            console.error("Agensi filter history error:", error);
+        });
+        return;
+    }
     if (
         window.location.pathname.endsWith("/bpa/admin/sku_list") &&
         document.querySelector("[data-sku-filter-form]")

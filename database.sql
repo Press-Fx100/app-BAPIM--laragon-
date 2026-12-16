@@ -51,6 +51,61 @@ CREATE TABLE IF NOT EXISTS datasets (
     KEY idx_datasets_type (dataset_type)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS recipient_records (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    dataset_id BIGINT UNSIGNED NOT NULL,
+    source_row_index INT UNSIGNED NULL,
+    nama VARCHAR(255) NOT NULL DEFAULT '',
+    kad_pengenalan VARCHAR(100) NOT NULL DEFAULT '',
+    telefon VARCHAR(80) NOT NULL DEFAULT '',
+    email VARCHAR(254) NOT NULL DEFAULT '',
+    status VARCHAR(255) NOT NULL DEFAULT '',
+    status_pekerjaan VARCHAR(255) NOT NULL DEFAULT '',
+    catatan TEXT NULL,
+    pic VARCHAR(160) NOT NULL DEFAULT '',
+    deleted_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_recipient_source_row (dataset_id, source_row_index),
+    KEY idx_recipient_identity (kad_pengenalan(32)),
+    KEY idx_recipient_dataset (dataset_id),
+    CONSTRAINT fk_recipient_dataset FOREIGN KEY (dataset_id) REFERENCES datasets (id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS participant_records (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    dataset_id BIGINT UNSIGNED NOT NULL,
+    source_row_index INT UNSIGNED NULL,
+    nama VARCHAR(255) NOT NULL DEFAULT '',
+    kad_pengenalan VARCHAR(100) NOT NULL DEFAULT '',
+    kategori VARCHAR(255) NOT NULL DEFAULT '',
+    asnaf VARCHAR(255) NOT NULL DEFAULT '',
+    jenis_bantuan VARCHAR(255) NOT NULL DEFAULT '',
+    telefon VARCHAR(80) NOT NULL DEFAULT '',
+    income_before VARCHAR(255) NOT NULL DEFAULT '',
+    income_after VARCHAR(255) NOT NULL DEFAULT '',
+    status VARCHAR(255) NOT NULL DEFAULT '',
+    catatan TEXT NULL,
+    program TEXT NULL,
+    unit VARCHAR(32) NOT NULL DEFAULT '',
+    pic VARCHAR(160) NOT NULL DEFAULT '',
+    deleted_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_participant_source_row (dataset_id, source_row_index),
+    KEY idx_participant_identity (kad_pengenalan(32)),
+    KEY idx_participant_dataset (dataset_id),
+    CONSTRAINT fk_participant_dataset FOREIGN KEY (dataset_id) REFERENCES datasets (id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS active_record_migrations (
+    migration_key VARCHAR(100) NOT NULL,
+    applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (migration_key)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS user_activity (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     username VARCHAR(160) NOT NULL,

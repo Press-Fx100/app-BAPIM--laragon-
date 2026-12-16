@@ -138,6 +138,9 @@ require_once __DIR__ . '/migrations/import_program_big_data_2022_2025.php';
 require_once __DIR__ . '/migrations/remove_excluded_program_big_data_2022_2025.php';
 require_once __DIR__ . '/migrations/correct_excluded_program_big_data_2022_2025.php';
 require_once __DIR__ . '/migrations/add_upp_unit.php';
+require_once __DIR__ . '/migrations/create_agensi_table.php';
+require_once __DIR__ . '/migrations/upgrade_agensi_sample_schema.php';
+require_once __DIR__ . '/migrations/seed_agensi_sample_rows.php';
 
 try {
     $bpaProgramImportResult = importBpaProgramBigData2022To2025($pdo);
@@ -188,6 +191,31 @@ try {
     }
 } catch (Throwable $error) {
     error_log('BPA UPP unit migration failed: ' . $error->getMessage());
+}
+
+try {
+    if (createBpaAgensiTable($pdo)) {
+        error_log('BPA Agensi table created.');
+    }
+} catch (Throwable $error) {
+    error_log('BPA Agensi table migration failed: ' . $error->getMessage());
+}
+
+try {
+    if (upgradeBpaAgensiSampleSchema($pdo)) {
+        error_log('BPA Agensi sample schema upgraded.');
+    }
+} catch (Throwable $error) {
+    error_log('BPA Agensi sample schema upgrade failed: ' . $error->getMessage());
+}
+
+try {
+    $agensiSampleRowsInserted = seedBpaAgensiSampleRows($pdo);
+    if ($agensiSampleRowsInserted > 0) {
+        error_log('BPA Agensi sample rows inserted: ' . $agensiSampleRowsInserted);
+    }
+} catch (Throwable $error) {
+    error_log('BPA Agensi sample data seed failed: ' . $error->getMessage());
 }
 
 function ensureBpaSkuUnitPositionSchema(PDO $pdo): void
