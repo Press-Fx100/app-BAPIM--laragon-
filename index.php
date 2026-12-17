@@ -1240,7 +1240,7 @@ function ensureActiveRecordSchema(PDO $pdo): void
             participant_record_id BIGINT UNSIGNED NOT NULL,
             tahun_kelulusan_jkb VARCHAR(40) NULL,
             agensi_latihan VARCHAR(255) NULL,
-            program VARCHAR(255) NULL,
+            program TEXT NULL,
             tarikh_mula VARCHAR(80) NULL,
             tempoh_pengajian_bulan VARCHAR(80) NULL,
             tarikh_tamat VARCHAR(80) NULL,
