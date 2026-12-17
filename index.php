@@ -1881,6 +1881,83 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
     $username = (string)($_SESSION['username'] ?? 'Unknown');
     $user = currentUser($pdo);
 
+    if ($path === '/api/admin/diagnostics/active-record-errors' && $method === 'GET') {
+        requireUserManagementAccess($pdo);
+        $runCheck = static function (string $name, callable $check): array {
+            try {
+                return ['status' => 'ok', 'result' => $check()];
+            } catch (PDOException $error) {
+                $sqlState = (string)($error->errorInfo[0] ?? $error->getCode());
+                error_log(sprintf('Active-record diagnostic check %s failed: %s', $name, $error->getMessage()));
+                return ['status' => 'failed', 'code' => 'database_error', 'sqlState' => $sqlState];
+            } catch (Throwable $error) {
+                error_log(sprintf('Active-record diagnostic check %s failed: %s', $name, $error->getMessage()));
+                return ['status' => 'failed', 'code' => 'internal_error'];
+            }
+        };
+        $checks = [];
+        $checks['database'] = $runCheck('database', static fn(): bool => (int)$pdo->query('SELECT 1')->fetchColumn() === 1);
+        $requiredTables = ['datasets', 'recipient_records', 'participant_records', 'participant_ulk_detail', 'active_record_migrations'];
+        $checks['tables'] = $runCheck('tables', static function () use ($pdo, $requiredTables): array {
+            $placeholders = implode(', ', array_fill(0, count($requiredTables), '?'));
+            $statement = $pdo->prepare(
+                'SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN (' . $placeholders . ')'
+            );
+            $statement->execute($requiredTables);
+            $available = array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
+            return ['missing' => array_values(array_diff($requiredTables, $available))];
+        });
+        $checks['migrations'] = $runCheck('migrations', static function () use ($pdo): array {
+            $statement = $pdo->prepare(
+                'SELECT migration_key FROM active_record_migrations WHERE migration_key IN (?, ?)'
+            );
+            $statement->execute(['active_records_from_dataset_csv_v1', 'participant_ulk_details_from_dataset_csv_v1']);
+            $applied = array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
+            return [
+                'activeRecordsBackfillApplied' => in_array('active_records_from_dataset_csv_v1', $applied, true),
+                'ulkDetailsBackfillApplied' => in_array('participant_ulk_details_from_dataset_csv_v1', $applied, true),
+            ];
+        });
+        $checks['ulkArchives'] = $runCheck('ulk_archives', static function () use ($pdo): array {
+            $datasets = $pdo->query(
+                "SELECT filepath FROM datasets WHERE LOWER(dataset_type) = 'peserta' AND UPPER(TRIM(unit_incharge)) = 'ULK'"
+            )->fetchAll(PDO::FETCH_COLUMN);
+            $unavailable = 0;
+            foreach ($datasets as $filepath) {
+                if (!is_file($filepath) || !is_readable($filepath)) {
+                    $unavailable++;
+                }
+            }
+            return ['datasetCount' => count($datasets), 'unavailableArchiveCount' => $unavailable];
+        });
+        $checks['recipientQuery'] = $runCheck('recipient_query', static function () use ($pdo): bool {
+            $pdo->query(
+                'SELECT record.*, dataset.filename FROM recipient_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.deleted_at IS NULL ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC LIMIT 0'
+            )->fetchAll();
+            return true;
+        });
+        $checks['participantQuery'] = $runCheck('participant_query', static function () use ($pdo): bool {
+            $pdo->query(
+                'SELECT record.*, dataset.filename, dataset.unit_incharge FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.deleted_at IS NULL ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC LIMIT 0'
+            )->fetchAll();
+            return true;
+        });
+        $checks['participantUlkQuery'] = $runCheck('participant_ulk_query', static function () use ($pdo): bool {
+            $ulkSelect = '';
+            foreach (participantUlkDetailApiFields() as $apiKey => $column) {
+                $ulkSelect .= ', ulk.`' . $column . '` AS `' . $apiKey . '`';
+            }
+            $pdo->query(
+                'SELECT record.*, dataset.filename, dataset.unit_incharge' . $ulkSelect .
+                ' FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id' .
+                ' LEFT JOIN participant_ulk_detail AS ulk ON ulk.participant_record_id = record.id' .
+                ' WHERE record.deleted_at IS NULL ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC LIMIT 0'
+            )->fetchAll();
+            return true;
+        });
+        jsonResponse(['success' => true, 'checks' => $checks]);
+    }
+
     if ($path === '/api/bpa/upp/dashboard-content' && $method === 'GET') {
         requirePageCapability($pdo, 'bpaDashboardUPP');
 
@@ -3234,7 +3311,7 @@ if (str_starts_with($path, '/api/')) {
     try {
         runApi($pdo, $path, $method, $storageDirectory);
     } catch (Throwable $error) {
-        error_log(sprintf('Application API error: %s in %s:%d', $error->getMessage(), $error->getFile(), $error->getLine()));
+        error_log(sprintf('Application API error for %s: %s in %s:%d', $path, $error->getMessage(), $error->getFile(), $error->getLine()));
         jsonResponse(['success' => false, 'error' => 'The request could not be completed. Check the PHP error log.'], 500);
     }
 }
