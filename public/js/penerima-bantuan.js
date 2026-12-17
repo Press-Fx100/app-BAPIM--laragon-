@@ -382,8 +382,14 @@
         loadDatasets().catch(error);
         try {
             const response = await fetch("/api/penerima-bantuan");
-            if (!response.ok) throw new Error("Gagal memuatkan penerima");
-            data = (await response.json()).recipients || [];
+            const result = await response.json().catch(() => null);
+            if (!response.ok || result?.success === false) {
+                throw new Error(
+                    result?.error ||
+                    `Gagal memuatkan penerima (HTTP ${response.status})`
+                );
+            }
+            data = result?.recipients || [];
             refreshValueOptions($("recipientAddPIC"), "pic");
             buildColumns(); buildFilters(); apply();
         } catch (e) {

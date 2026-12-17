@@ -1322,8 +1322,13 @@ function ensureActiveRecordSchema(PDO $pdo): void
                     ) {
                         continue;
                     }
-                    if (!is_file($dataset['filepath'])) {
-                        throw new RuntimeException('Cannot migrate ULK participant details because a dataset archive is missing.');
+                    if (!is_file($dataset['filepath']) || !is_readable($dataset['filepath'])) {
+                        error_log(sprintf(
+                            'Skipping ULK participant detail backfill for dataset %d because its archive is missing or unreadable: %s',
+                            (int)$dataset['id'],
+                            (string)$dataset['filepath']
+                        ));
+                        continue;
                     }
                     importParticipantUlkDetails($pdo, $dataset, csvRowsFromFile($dataset['filepath']));
                 }
