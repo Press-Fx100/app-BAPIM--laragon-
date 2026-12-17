@@ -521,7 +521,7 @@ function openDeleteConfirmation(dataset) {
     deleteConfirmationTitle.textContent = "Padam set data?";
 
     deleteConfirmationMessage.textContent =
-        `Adakah anda pasti mahu memadam "${name}"? Tindakan ini tidak boleh dibuat asal.`;
+        `Adakah anda pasti mahu memadam "${name}"? Rekod penerima dan peserta berkaitan, termasuk maklumat ULK, juga akan dipadam. Tindakan ini tidak boleh dibuat asal.`;
 
     deleteOverlay?.classList.add("show");
     deleteConfirmation?.classList.add("show");

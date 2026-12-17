@@ -3116,20 +3116,8 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         if (!is_array($ids) || $ids === []) {
             jsonResponse(['success' => false, 'error' => 'No datasets selected.'], 400);
         }
-        $selectedIds = array_values(array_filter(array_unique(array_map('intval', $ids)), static fn(int $id): bool => $id > 0));
-        if ($selectedIds !== []) {
-            $placeholders = implode(',', array_fill(0, count($selectedIds), '?'));
-            $recordCount = $pdo->prepare(
-                'SELECT (SELECT COUNT(*) FROM recipient_records WHERE dataset_id IN (' . $placeholders . ')) + (SELECT COUNT(*) FROM participant_records WHERE dataset_id IN (' . $placeholders . '))'
-            );
-            $recordCount->execute([...$selectedIds, ...$selectedIds]);
-            if ((int)$recordCount->fetchColumn() > 0) {
-                jsonResponse([
-                    'success' => false,
-                    'error' => 'One or more selected archives have linked operational records and cannot be deleted.',
-                ], 409);
-            }
-        }
+        $deleteRecipients = $pdo->prepare('DELETE FROM recipient_records WHERE dataset_id = ?');
+        $deleteParticipants = $pdo->prepare('DELETE FROM participant_records WHERE dataset_id = ?');
         $statement = $pdo->prepare('DELETE FROM datasets WHERE id = ?');
         foreach (array_unique(array_map('intval', $ids)) as $id) {
             if ($id < 1) {
@@ -3142,6 +3130,8 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             $pdo->beginTransaction();
             try {
                 recordActivity($pdo, $account['username'], $id, $dataset['name'], 'dataset_delete', null, $dataset['dataset_type'] ?? null);
+                $deleteRecipients->execute([$id]);
+                $deleteParticipants->execute([$id]);
                 $statement->execute([$id]);
                 $pdo->commit();
             } catch (Throwable $error) {
