@@ -392,11 +392,8 @@
     function buildUsahawan10kFilterMenu() {
         const menu = document.getElementById("usahawan10kFilterMenu");
         if (!menu) return;
+        cleanupUsahawan10kFilterDialogSelects(menu.closest("dialog"));
         menu.replaceChildren();
-        const title = document.createElement("div");
-        title.className = "filter-title";
-        title.textContent = "Tapis";
-        menu.appendChild(title);
         usahawan10kColumns.forEach(([key, label]) => {
             const values = new Map();
             let hasEmpty = false;
@@ -439,6 +436,12 @@
             field.append(fieldLabel, select);
             menu.appendChild(field);
         });
+        if (!menu.children.length) {
+            const empty = document.createElement("p");
+            empty.className = "filter-dialog__empty";
+            empty.textContent = "Tiada penapis tersedia untuk rekod ini.";
+            menu.appendChild(empty);
+        }
     }
 
     function getFilteredUsahawan10kRecords() {
@@ -1341,11 +1344,45 @@
     }
 
     function closeUsahawan10kMenus(event) {
-        ["usahawan10kColumnMenu", "usahawan10kFilterMenu"].forEach(id => {
+        ["usahawan10kColumnMenu"].forEach(id => {
             const menu = document.getElementById(id);
             if (menu && !menu.contains(event.target) &&
                 !menu.previousElementSibling?.contains(event.target)) menu.classList.remove("show");
         });
+    }
+
+    function openUsahawan10kFilterDialog() {
+        const dialog = document.getElementById("usahawan10kFilterDialog");
+        if (!dialog || dialog.open) return;
+        dialog.showModal();
+        document.getElementById("usahawan10kCloseFilters")?.focus();
+    }
+
+    function closeUsahawan10kFilterDialog() {
+        const dialog = document.getElementById("usahawan10kFilterDialog");
+        if (!dialog?.open) return;
+        cleanupUsahawan10kFilterDialogSelects(dialog);
+        if (typeof window.closeBpaCreateDialog === "function") {
+            window.closeBpaCreateDialog(dialog);
+        } else {
+            dialog.close();
+        }
+    }
+
+    function cleanupUsahawan10kFilterDialogSelects(dialog) {
+        dialog.querySelectorAll(".custom-select.show").forEach(wrapper => {
+            if (typeof window.closeCustomSelect === "function") window.closeCustomSelect(wrapper);
+        });
+        dialog.querySelectorAll(".custom-select-menu-dialog-portal").forEach(menu => menu.remove());
+        dialog.classList.remove("bpa-create-dialog--select-open");
+    }
+
+    function clearUsahawan10kFilters() {
+        usahawan10kFilters = {};
+        usahawan10kPage = 1;
+        buildUsahawan10kFilterMenu();
+        clearUsahawan10kSelection();
+        applyUsahawan10kFilters();
     }
 
     async function exportUsahawan10kToExcel() {
@@ -1375,7 +1412,13 @@
         const pathname = typeof window.appPathname === "function"
             ? window.appPathname(window.location.pathname)
             : window.location.pathname;
-        if (!root || pathname !== "/penerima-peserta" || root.dataset.switcherReady === "true") return;
+        if (!root || pathname !== "/penerima-peserta") {
+            const filterDialog = document.getElementById("usahawan10kFilterDialog");
+            if (filterDialog?.open) filterDialog.close();
+            if (filterDialog?.parentElement === document.body) filterDialog.remove();
+            return;
+        }
+        if (root.dataset.switcherReady === "true") return;
 
         root.dataset.switcherReady = "true";
         const buttons = [...root.querySelectorAll("[data-recipient-participant-view]")];
@@ -1452,6 +1495,8 @@
         document.getElementById("usahawan10kExportButton")?.addEventListener("click", exportUsahawan10kToExcel);
         const addForm = document.getElementById("usahawan10kAddForm");
         if (addForm && addForm.parentElement !== document.body) document.body.appendChild(addForm);
+        const filterDialog = document.getElementById("usahawan10kFilterDialog");
+        if (filterDialog && filterDialog.parentElement !== document.body) document.body.appendChild(filterDialog);
         ["usahawan10kDeleteOverlay", "usahawan10kDeleteConfirmation"].forEach(id => {
             const element = document.getElementById(id);
             if (element && element.parentElement !== document.body) document.body.appendChild(element);
@@ -1472,8 +1517,31 @@
         document.getElementById("usahawan10kDeleteOverlay")?.addEventListener("click", closeUsahawan10kDeleteConfirmation);
         document.getElementById("usahawan10kColumnButton")?.addEventListener("click", event =>
             toggleUsahawan10kMenu(event, "usahawan10kColumnMenu", "usahawan10kFilterMenu"));
-        document.getElementById("usahawan10kFilterButton")?.addEventListener("click", event =>
-            toggleUsahawan10kMenu(event, "usahawan10kFilterMenu", "usahawan10kColumnMenu"));
+        document.getElementById("usahawan10kFilterButton")?.addEventListener("click", openUsahawan10kFilterDialog);
+        document.getElementById("usahawan10kCloseFilters")?.addEventListener("click", closeUsahawan10kFilterDialog);
+        document.getElementById("usahawan10kDoneFilters")?.addEventListener("click", closeUsahawan10kFilterDialog);
+        document.getElementById("usahawan10kClearFilters")?.addEventListener("click", clearUsahawan10kFilters);
+        filterDialog?.addEventListener("cancel", event => {
+            event.preventDefault();
+            closeUsahawan10kFilterDialog();
+        });
+        filterDialog?.addEventListener("keydown", event => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            if (filterDialog.querySelector(".custom-select.show")) {
+                cleanupUsahawan10kFilterDialogSelects(filterDialog);
+            } else {
+                closeUsahawan10kFilterDialog();
+            }
+        });
+        filterDialog?.addEventListener("click", event => {
+            if (event.target !== filterDialog) return;
+            const bounds = filterDialog.getBoundingClientRect();
+            if (event.clientX < bounds.left || event.clientX > bounds.right
+                || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+                closeUsahawan10kFilterDialog();
+            }
+        });
         document.getElementById("usahawan10kSelectAllColumns")?.addEventListener("click", () => {
             const showAll = usahawan10kVisibleColumns.every(Boolean);
             usahawan10kVisibleColumns = usahawan10kColumns.map(() => !showAll);

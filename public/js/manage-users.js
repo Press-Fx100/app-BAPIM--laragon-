@@ -181,6 +181,7 @@ function initializeUserManagement() {
             ...window.appCurrentUser,
             username: user.username,
             displayName: user.displayName,
+            unit: String(user.unit ?? window.appCurrentUser?.unit ?? "").toUpperCase(),
             accessLevel: Number(user.accessLevel),
             permissions: user.permissions
         };

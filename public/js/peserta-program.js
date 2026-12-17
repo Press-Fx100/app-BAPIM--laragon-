@@ -1,5 +1,5 @@
 (() => {
-    const columns = [
+    const baseColumns = [
         ["nama", "NAMA"],
         ["kadPengenalan", "KAD PENGENALAN"],
         ["telefon", "TELEFON"],
@@ -15,6 +15,37 @@
         ["unit", "UNIT"],
         ["sourceFile", "SUMBER FAIL"]
     ];
+    const ulkColumns = [
+        ["ulkTahunKelulusanJkb", "TAHUN KELULUSAN JKB"],
+        ["ulkAgensiLatihan", "AGENSI LATIHAN"],
+        ["ulkProgram", "PROGRAM"],
+        ["ulkTarikhMula", "TARIKH MULA"],
+        ["ulkTempohPengajianBulan", "TEMPOH PENGAJIAN (BULAN)"],
+        ["ulkTarikhTamat", "TARIKH TAMAT"],
+        ["ulkTarikhSuratTawaranKerja", "TARIKH SURAT TAWARAN KERJA"],
+        ["ulkNamaSyarikat", "NAMA SYARIKAT"],
+        ["ulkJawatan", "JAWATAN"],
+        ["ulkGajiDitawarkan", "GAJI DITAWARKAN"],
+        ["ulkBatch", "BATCH"],
+        ["ulkPandanganUndangUndang", "PANDANGAN UNDANG-UNDANG"],
+        ["ulkTahunKemasukan", "TAHUN KEMASUKAN"],
+        ["ulkTahap", "TAHAP"],
+        ["ulkTahunTamat", "TAHUN TAMAT"],
+        ["ulkStatusTamat", "STATUS TAMAT BELAJAR (IKUT TARIKH)"],
+        ["ulkStatusTerkini", "STATUS TERKINI (IKUT TUNTUTAN BAYARAN)"],
+        ["ulkAlamat", "ALAMAT"],
+        ["ulkLokasiWilayah", "LOKASI WILAYAH"],
+        ["ulkPemantauanAkuJanji", "SST & AKU JANJI"],
+        ["ulkKetuaKeluargaPenerimaBsh", "KETUA KELUARGA PENERIMA BSH"],
+        ["ulkEmel", "EMEL"],
+        ["ulkNoTelPenjaga", "NO. TEL PENJAGA"],
+        ["ulkPemantauanJawatan", "PEMANTAUAN (TEMPAT BEKERJA)"],
+        ["ulkJawatanTerkiniTempatBekerja", "JAWATAN TERKINI"],
+        ["ulkPendapatanTerkiniGajiTerkini", "PEMANTAUAN (GAJI TERKINI)"],
+        ["ulkSstBelajarIkutBulanTahun", "PEMANTAUAN (BULAN/TAHUN KERJA)"],
+        ["ulkStatusBayarIkutTuntutanBayaran", "STATUS BAYAR ZAKAT"]
+    ];
+    let columns = [...baseColumns];
     const defaultVisibleColumns = () => columns.map(([key]) =>
         !["incomeBefore", "incomeAfter", "unit", "sourceFile"].includes(key)
     );
@@ -45,6 +76,7 @@
     let programsModalOriginals = new Map();
     let programsRenamePromptPromise = null;
     let programsModalClosePromise = null;
+    let isUlkUser = false;
 
     const rowKey = row => {
         const sourceKeys = (row.sourceRecords || [])
@@ -61,7 +93,11 @@
         "nama", "kadPengenalan", "ketegori", "asnaf", "jenisBantuan",
         "telefon", "incomeBefore",
         "incomeAfter", "status", "catatan", "programs"
-    ].includes(key);
+    ].includes(key) || (
+        isUlkUser &&
+        key !== "ulkProgram" &&
+        ulkColumns.some(([field]) => field === key)
+    );
     const escapeHtml = value => String(value ?? "")
         .replace(/&/g, "&amp;").replace(/</g, "&lt;")
         .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -88,14 +124,17 @@
         const body = $("participantTableBody");
         if (!body || body.dataset.ready === "true") return;
         body.dataset.ready = "true";
-        ["participantAddForm", "participantListProgramsDialog"].forEach(id => {
+        ["participantAddForm", "participantListProgramsDialog", "participantFilterDialog"].forEach(id => {
             const overlay = $(id);
             if (overlay && overlay.parentElement !== document.body) {
                 document.body.appendChild(overlay);
             }
         });
+        renderParticipantUlkFields($("participantAddUlkFields"), {}, true);
         rows = [];
         filteredRows = [];
+        columns = [...baseColumns];
+        isUlkUser = String(window.appCurrentUser?.unit ?? "").toUpperCase() === "ULK";
         visibleColumns = defaultVisibleColumns();
         columnWidths = [45, ...columns.map(() => 160), 84];
         currentPage = 1;
@@ -136,6 +175,14 @@
         $("participantConfirmDelete").addEventListener("click", confirmDelete);
         $("participantDeleteOverlay").addEventListener("click", closeDeleteConfirmation);
         $("participantCloseAdd").addEventListener("click", closeAddForm);
+        $("participantAddDataset").addEventListener("change", syncAddUlkSection);
+        $("addParticipantAddProgram").addEventListener("click", () => {
+            appendParticipantProgramInput("", "", $("participantAddPrograms"))?.focus();
+        });
+        $("participantAddPrograms").addEventListener("click", event => {
+            const removeButton = event.target.closest("[data-remove-program]");
+            if (removeButton) removeButton.closest("li")?.remove();
+        });
         $("participantAddForm").addEventListener("click", event => {
             const dialog = $("participantAddForm");
             if (event.target !== dialog) return;
@@ -149,7 +196,28 @@
         });
         $("participantConfirmAdd").addEventListener("click", addRecord);
         $("participantColumnButton").addEventListener("click", event => toggleMenu(event, "participantColumnMenu", "participantFilterMenu"));
-        $("participantFilterButton").addEventListener("click", event => toggleMenu(event, "participantFilterMenu", "participantColumnMenu"));
+        $("participantFilterButton").addEventListener("click", openFilterDialog);
+        $("participantCloseFilters").addEventListener("click", closeFilterDialog);
+        $("participantDoneFilters").addEventListener("click", closeFilterDialog);
+        $("participantClearFilters").addEventListener("click", clearFilters);
+        $("participantFilterDialog").addEventListener("cancel", event => {
+            event.preventDefault();
+            closeFilterDialog();
+        });
+        $("participantFilterDialog").addEventListener("keydown", event => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            const dialog = $("participantFilterDialog");
+            if (dialog.querySelector(".custom-select.show")) cleanupFilterDialogSelects(dialog);
+            else closeFilterDialog();
+        });
+        $("participantFilterDialog").addEventListener("click", event => {
+            const dialog = $("participantFilterDialog");
+            if (event.target !== dialog) return;
+            const bounds = dialog.getBoundingClientRect();
+            if (event.clientX < bounds.left || event.clientX > bounds.right
+                || event.clientY < bounds.top || event.clientY > bounds.bottom) closeFilterDialog();
+        });
         $("participantSelectAllColumns").addEventListener("click", toggleAllColumns);
         ["First", "Previous", "Next", "Last"].forEach(name =>
             $(`participant${name}Page`).addEventListener("click", () => changePage(name))
@@ -209,7 +277,8 @@
         ) return;
         closeAddForm();
         closeProgramsModal().catch(showError);
-        ["participantAddForm", "participantListProgramsDialog"].forEach(id => {
+        closeFilterDialog();
+        ["participantAddForm", "participantListProgramsDialog", "participantFilterDialog"].forEach(id => {
             const overlay = $(id);
             if (overlay?.parentElement === document.body) overlay.remove();
         });
@@ -230,7 +299,15 @@
         try {
             const response = await fetch("/api/peserta-program");
             if (!response.ok) throw new Error("Gagal memuatkan peserta.");
-            rows = (await response.json()).participants || [];
+            const result = await response.json();
+            isUlkUser = result.isUlkUser === true;
+            columns = isUlkUser
+                ? [...baseColumns, ...ulkColumns]
+                : [...baseColumns];
+            syncAddUlkSection();
+            visibleColumns = defaultVisibleColumns();
+            columnWidths = [45, ...columns.map(() => 160), 84];
+            rows = result.participants || [];
             buildColumnMenu();
             buildFilterMenu();
             applyFilters();
@@ -249,13 +326,55 @@
         const select = $("participantAddDataset");
         select.innerHTML = "";
         datasets.filter(dataset => dataset.filename &&
-            String(dataset.dataset_type ?? dataset.datasetType ?? "").toLowerCase() === "peserta")
+            String(dataset.dataset_type ?? dataset.datasetType ?? "").toLowerCase() === "peserta" &&
+            (!isUlkUser || String(dataset.unit_incharge ?? dataset.unitInCharge ?? "").toUpperCase() === "ULK"))
             .forEach(dataset => {
                 const option = document.createElement("option");
                 option.value = dataset.id;
                 option.textContent = dataset.name || dataset.filename;
+                option.dataset.unit = String(dataset.unit_incharge ?? dataset.unitInCharge ?? "").toUpperCase();
                 select.appendChild(option);
             });
+        syncAddUlkSection();
+    }
+
+    function syncAddUlkSection() {
+        const section = $("participantAddUlkSection");
+        if (section) section.hidden = !isUlkUser;
+        if (!isUlkUser) {
+            $("participantAddUlkFields")?.querySelectorAll("[data-participant-ulk-field]")
+                .forEach(input => { input.value = ""; });
+        }
+    }
+
+    function renderParticipantUlkFields(container, row, canEdit, onInput) {
+        if (!container) return;
+        container.replaceChildren(...ulkColumns
+            .filter(([key]) => key !== "ulkProgram")
+            .map(([key, label]) => {
+                const field = document.createElement("div");
+                field.className = "participant-detail-field participant-detail-field--span-2";
+                const name = document.createElement("label");
+                const input = document.createElement("input");
+                input.type = "text";
+                input.className = "form-control participant-detail-input";
+                input.dataset.participantUlkField = key;
+                input.value = String(row[key] ?? "");
+                input.readOnly = !canEdit;
+                input.setAttribute("aria-label", label);
+                name.textContent = label;
+                field.append(name, input);
+                if (onInput) input.addEventListener("input", () => onInput(key, input.value));
+                return field;
+            }));
+    }
+
+    function participantUlkFormValues(container) {
+        const values = {};
+        container?.querySelectorAll("[data-participant-ulk-field]").forEach(input => {
+            values[input.dataset.participantUlkField] = input.value.trim();
+        });
+        return values;
     }
 
     function toggleMenu(event, menuId, otherId) {
@@ -265,10 +384,40 @@
     }
 
     function closeMenus(event) {
-        ["participantColumnMenu", "participantFilterMenu"].forEach(id => {
+        ["participantColumnMenu"].forEach(id => {
             const menu = $(id);
             if (menu && !menu.contains(event.target)) menu.classList.remove("show");
         });
+    }
+
+    function openFilterDialog() {
+        const dialog = $("participantFilterDialog");
+        if (!dialog || dialog.open) return;
+        dialog.showModal();
+        $("participantCloseFilters")?.focus();
+    }
+
+    function closeFilterDialog() {
+        const dialog = $("participantFilterDialog");
+        if (!dialog?.open) return;
+        cleanupFilterDialogSelects(dialog);
+        if (typeof window.closeBpaCreateDialog === "function") window.closeBpaCreateDialog(dialog);
+        else dialog.close();
+    }
+
+    function cleanupFilterDialogSelects(dialog) {
+        dialog.querySelectorAll(".custom-select.show").forEach(wrapper => {
+            if (typeof window.closeCustomSelect === "function") window.closeCustomSelect(wrapper);
+        });
+        dialog.querySelectorAll(".custom-select-menu-dialog-portal").forEach(menu => menu.remove());
+        dialog.classList.remove("bpa-create-dialog--select-open");
+    }
+
+    function clearFilters() {
+        filters = {};
+        currentPage = 1;
+        buildFilterMenu();
+        applyFilters();
     }
 
     function buildColumnMenu() {
@@ -296,7 +445,8 @@
 
     function buildFilterMenu() {
         const menu = $("participantFilterMenu");
-        menu.innerHTML = '<div class="filter-title">Tapis</div>';
+        cleanupFilterDialogSelects(menu.closest("dialog"));
+        menu.replaceChildren();
         columns.forEach(([key, label]) => {
             const values = new Map();
             let hasEmpty = false;
@@ -324,6 +474,12 @@
             });
             menu.appendChild(field);
         });
+        if (!menu.children.length) {
+            const empty = document.createElement("p");
+            empty.className = "filter-dialog__empty";
+            empty.textContent = "Tiada penapis tersedia untuk rekod ini.";
+            menu.appendChild(empty);
+        }
     }
 
     function applyFilters() {
@@ -532,6 +688,17 @@
             field.append(name, input);
             return field;
         }));
+        const ulkSection = $("participantListUlkSection");
+        if (ulkSection) ulkSection.hidden = !isUlkUser;
+        renderParticipantUlkFields(
+            $("participantListUlkFields"),
+            row,
+            isUlkUser && canEdit,
+            (key, value) => {
+                persistChange(programsModalRow, key, value, String(row[key] ?? ""));
+                applyFilters();
+            }
+        );
         list.replaceChildren();
         list.classList.toggle("is-editing", canEdit);
         $("addParticipantListProgram").hidden = !canEdit;
@@ -612,8 +779,11 @@
             );
     }
 
-    function appendParticipantProgramInput(value = "", originalValue = value) {
-        const list = $("participantListPrograms");
+    function appendParticipantProgramInput(
+        value = "",
+        originalValue = value,
+        list = $("participantListPrograms")
+    ) {
         if (!list) return;
         list.querySelector(".participant-programs-empty")?.remove();
 
@@ -652,6 +822,12 @@
                 return value === normalizeProgramName(original) ? original : value;
             })
             .filter(Boolean);
+    }
+
+    function getNewParticipantPrograms() {
+        return normalizeProgramList([...$("participantAddPrograms").querySelectorAll(
+            "input[data-program-entry]"
+        )].map(input => input.value));
     }
 
     function recordProgramsModalOriginal(row) {
@@ -1573,8 +1749,15 @@
             asnaf: $("participantAddAsnaf").value.trim(),
             jenisBantuan: $("participantAddJenisBantuan").value.trim(),
             telefon: $("participantAddTelefon").value.trim(),
-            programs: $("participantAddProgram").value.trim()
+            incomeBefore: $("participantAddIncomeBefore").value.trim(),
+            incomeAfter: $("participantAddIncomeAfter").value.trim(),
+            status: $("participantAddStatus").value.trim(),
+            catatan: $("participantAddCatatan").value.trim(),
+            programs: getNewParticipantPrograms().join(", ")
         };
+        if (!$("participantAddUlkSection").hidden) {
+            Object.assign(changes, participantUlkFormValues($("participantAddUlkFields")));
+        }
         try {
             const response = await fetch("/api/peserta-program/records", {
                 method: "POST", headers: { "Content-Type": "application/json" },

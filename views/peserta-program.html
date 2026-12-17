@@ -25,13 +25,10 @@
                                     <div id="participantColumnChecklist"></div>
                                 </div>
                             </div>
-                            <div class="filter-menu-wrapper">
-                                <button type="button" id="participantFilterButton" class="toolbar-button icon-button" title="Tapis"
-                                    aria-controls="participantFilterMenu" aria-expanded="false">
-                                    <i class="bi bi-funnel"></i>
-                                </button>
-                                <div id="participantFilterMenu" class="filter-menu"></div>
-                            </div>
+                            <button type="button" id="participantFilterButton" class="toolbar-button icon-button" title="Tapis"
+                                aria-label="Buka penapis peserta" aria-controls="participantFilterDialog">
+                                <i class="bi bi-funnel"></i>
+                            </button>
                         </div>
                         <div class="toolbar-actions">
                             <button type="button" id="participantSaveButton"
@@ -71,33 +68,137 @@
                 </div>
             </div>
 
-            <dialog id="participantAddForm" class="bpa-create-dialog bpa-create-dialog--structured bpa-create-dialog--form"
+            <dialog id="participantFilterDialog"
+                class="bpa-create-dialog bpa-create-dialog--structured filter-dialog"
+                aria-labelledby="participantFilterTitle" aria-describedby="participantFilterDescription">
+                <header class="bpa-create-dialog__header">
+                    <div class="bpa-create-dialog__heading">
+                        <h2 id="participantFilterTitle">Tapis Peserta Program</h2>
+                        <p id="participantFilterDescription" class="bpa-create-dialog__subtitle">
+                            Pilih nilai untuk menapis senarai peserta.
+                        </p>
+                    </div>
+                    <button type="button" id="participantCloseFilters" class="bpa-create-dialog__close"
+                        aria-label="Tutup penapis">&times;</button>
+                </header>
+                <div class="bpa-create-dialog__body filter-dialog__body">
+                    <div id="participantFilterMenu" class="filter-menu filter-dialog__filters">
+                        <p class="filter-dialog__empty">Memuatkan pilihan penapis...</p>
+                    </div>
+                </div>
+                <footer class="bpa-budget-modal-footer filter-dialog__footer">
+                    <button type="button" id="participantClearFilters"
+                        class="budget-list-action bpa-budget-save-button filter-dialog__reset">
+                        <span class="budget-list-action-icon"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></span>
+                        <span>Kosongkan Tapis</span>
+                    </button>
+                    <button type="button" id="participantDoneFilters"
+                        class="budget-list-action bpa-budget-save-button filter-dialog__done">
+                        <span class="budget-list-action-icon"><i class="bi bi-check-lg" aria-hidden="true"></i></span>
+                        <span>Selesai</span>
+                    </button>
+                </footer>
+            </dialog>
+
+            <dialog id="participantAddForm"
+                class="bpa-create-dialog bpa-create-dialog--structured bpa-create-dialog--form participant-programs-dialog participant-details-dialog"
                 aria-labelledby="participantAddTitle" aria-describedby="participantAddDescription">
                 <header class="bpa-create-dialog__header">
                     <div class="bpa-create-dialog__heading">
-                        <h2 id="participantAddTitle">Tambah Rekod</h2>
+                        <h2 id="participantAddTitle">Tambah Peserta</h2>
                         <p id="participantAddDescription" class="bpa-create-dialog__subtitle">Masukkan maklumat peserta program baharu.</p>
                     </div>
                     <button type="button" id="participantCloseAdd" class="bpa-create-dialog__close"
-                        aria-label="Tutup borang tambah rekod">&times;</button>
+                        aria-label="Tutup borang tambah peserta">&times;</button>
                 </header>
-                <div class="bpa-create-dialog__body dataset-add-body">
-                        <div class="form-grid">
-                            <div class="form-field full"><label for="participantAddDataset">Fail sumber</label><select id="participantAddDataset"></select></div>
-                            <div class="form-field"><label for="participantAddNama">Nama</label><input id="participantAddNama" autocomplete="off"></div>
-                            <div class="form-field"><label for="participantAddKP">KP</label><input id="participantAddKP" autocomplete="off"></div>
-                            <div class="form-field"><label for="participantAddCategory">Kategori</label><input id="participantAddCategory" autocomplete="off"></div>
-                            <div class="form-field"><label for="participantAddAsnaf">Asnaf</label><input id="participantAddAsnaf" autocomplete="off"></div>
-                            <div class="form-field"><label for="participantAddJenisBantuan">Jenis Bantuan</label><input id="participantAddJenisBantuan" autocomplete="off"></div>
-                            <div class="form-field"><label for="participantAddTelefon">Telefon</label><input id="participantAddTelefon" autocomplete="off"></div>
-                            <div class="form-field full"><label for="participantAddProgram">Program</label><input id="participantAddProgram" autocomplete="off"></div>
+                <div class="bpa-create-dialog__body participant-programs-body participant-add-body">
+                    <section class="participant-details-section" aria-labelledby="participantAddDetailsHeading">
+                        <h3 id="participantAddDetailsHeading" class="participant-detail-section-title">
+                            <span class="participant-detail-section-icon" aria-hidden="true">
+                                <i class="bi bi-person-vcard"></i>
+                            </span>
+                            <span>Maklumat Peserta</span>
+                        </h3>
+                        <div class="participant-details-grid">
+                            <div class="participant-detail-field participant-detail-field--span-3">
+                                <label for="participantAddNama">Nama</label>
+                                <input id="participantAddNama" class="participant-detail-input" autocomplete="off">
+                            </div>
+                            <div class="participant-detail-field">
+                                <label for="participantAddKP">Kad Pengenalan</label>
+                                <input id="participantAddKP" class="participant-detail-input" autocomplete="off">
+                            </div>
+                            <div class="participant-detail-field">
+                                <label for="participantAddTelefon">Telefon</label>
+                                <input id="participantAddTelefon" class="participant-detail-input" autocomplete="off">
+                            </div>
+                            <div class="participant-detail-field">
+                                <label for="participantAddCategory">Kategori</label>
+                                <input id="participantAddCategory" class="participant-detail-input" autocomplete="off">
+                            </div>
+                            <div class="participant-detail-field">
+                                <label for="participantAddStatus">Status</label>
+                                <input id="participantAddStatus" class="participant-detail-input" autocomplete="off">
+                            </div>
+                            <div class="participant-detail-field">
+                                <label for="participantAddAsnaf">Asnaf</label>
+                                <input id="participantAddAsnaf" class="participant-detail-input" autocomplete="off">
+                            </div>
+                            <div class="participant-detail-field participant-detail-field--span-2">
+                                <label for="participantAddJenisBantuan">Jenis Bantuan</label>
+                                <input id="participantAddJenisBantuan" class="participant-detail-input" autocomplete="off">
+                            </div>
+                            <div class="participant-detail-field">
+                                <label for="participantAddIncomeBefore">Pendapatan Awal/Sebelum</label>
+                                <input id="participantAddIncomeBefore" class="participant-detail-input" autocomplete="off">
+                            </div>
+                            <div class="participant-detail-field">
+                                <label for="participantAddIncomeAfter">Pendapatan Semasa/Selepas</label>
+                                <input id="participantAddIncomeAfter" class="participant-detail-input" autocomplete="off">
+                            </div>
+                            <div class="participant-detail-field participant-detail-field--span-4">
+                                <label for="participantAddCatatan">Catatan</label>
+                                <textarea id="participantAddCatatan" class="participant-detail-input" rows="3"></textarea>
+                            </div>
                         </div>
+                    </section>
+                    <section id="participantAddUlkSection" class="participant-details-section" aria-labelledby="participantAddUlkHeading" hidden>
+                        <h3 id="participantAddUlkHeading" class="participant-detail-section-title">
+                            <span class="participant-detail-section-icon" aria-hidden="true">
+                                <i class="bi bi-mortarboard"></i>
+                            </span>
+                            <span>Maklumat ULK</span>
+                        </h3>
+                        <div id="participantAddUlkFields" class="participant-details-grid"></div>
+                    </section>
+                    <section class="participant-program-list-section" aria-labelledby="participantAddProgramHeading">
+                        <h3 id="participantAddProgramHeading" class="participant-detail-section-title">
+                            <span class="participant-detail-section-icon" aria-hidden="true">
+                                <i class="bi bi-mortarboard"></i>
+                            </span>
+                            <span>Program &amp; Fail Sumber</span>
+                        </h3>
+                        <div class="participant-details-grid">
+                            <div class="participant-detail-field participant-detail-field--span-2">
+                                <label for="participantAddDataset">Fail sumber</label>
+                                <select id="participantAddDataset" class="participant-detail-input"></select>
+                            </div>
+                            <div class="participant-detail-field participant-detail-field--span-4">
+                                <label>Program Disertai</label>
+                                <ul id="participantAddPrograms" class="participant-programs-list is-editing"></ul>
+                                <button type="button" id="addParticipantAddProgram" class="participant-program-add-button"
+                                    data-permission-edit="participants" aria-label="Tambah program" title="Tambah program">
+                                    <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </section>
                 </div>
                 <footer class="bpa-budget-modal-footer">
                         <button type="button" id="participantConfirmAdd" data-permission-edit="participants"
                             class="budget-list-action bpa-budget-save-button">
                             <span class="budget-list-action-icon"><i class="bi bi-plus-lg" aria-hidden="true"></i></span>
-                            <span>Tambah</span>
+                            <span>Tambah Peserta</span>
                         </button>
                 </footer>
             </dialog>
@@ -166,6 +267,15 @@
                     <span>Maklumat Peserta</span>
                 </h3>
                 <div id="participantListParticipantDetails" class="participant-details-grid"></div>
+            </section>
+            <section id="participantListUlkSection" class="participant-details-section" aria-labelledby="participantListUlkHeading" hidden>
+                <h3 id="participantListUlkHeading" class="participant-detail-section-title">
+                    <span class="participant-detail-section-icon" aria-hidden="true">
+                        <i class="bi bi-mortarboard"></i>
+                    </span>
+                    <span>Maklumat ULK</span>
+                </h3>
+                <div id="participantListUlkFields" class="participant-details-grid"></div>
             </section>
             <section class="participant-program-list-section" aria-labelledby="participantProgramsHeading">
                 <h3 id="participantProgramsHeading" class="participant-detail-section-title">

@@ -101,13 +101,11 @@
                                             <div id="usahawan10kColumnChecklist"></div>
                                         </div>
                                     </div>
-                                    <div class="filter-menu-wrapper">
-                                        <button type="button" id="usahawan10kFilterButton" class="toolbar-button icon-button"
-                                            title="Tapis" aria-controls="usahawan10kFilterMenu" aria-expanded="false">
-                                            <i class="bi bi-funnel" aria-hidden="true"></i>
-                                        </button>
-                                        <div id="usahawan10kFilterMenu" class="filter-menu"></div>
-                                    </div>
+                                    <button type="button" id="usahawan10kFilterButton" class="toolbar-button icon-button"
+                                        title="Tapis" aria-label="Buka penapis Usahawan 10K"
+                                        aria-controls="usahawan10kFilterDialog">
+                                        <i class="bi bi-funnel" aria-hidden="true"></i>
+                                    </button>
                                 </div>
                                 <div class="toolbar-actions">
                                     <button type="button" id="usahawan10kSaveButton" data-permission-edit="usahawan10k"
@@ -120,6 +118,37 @@
                         </div>
                     </div>
                 </div>
+                <dialog id="usahawan10kFilterDialog"
+                    class="bpa-create-dialog bpa-create-dialog--structured filter-dialog"
+                    aria-labelledby="usahawan10kFilterTitle" aria-describedby="usahawan10kFilterDescription">
+                    <header class="bpa-create-dialog__header">
+                        <div class="bpa-create-dialog__heading">
+                            <h2 id="usahawan10kFilterTitle">Tapis Usahawan 10K</h2>
+                            <p id="usahawan10kFilterDescription" class="bpa-create-dialog__subtitle">
+                                Pilih nilai untuk menapis senarai usahawan.
+                            </p>
+                        </div>
+                        <button type="button" id="usahawan10kCloseFilters" class="bpa-create-dialog__close"
+                            aria-label="Tutup penapis">&times;</button>
+                    </header>
+                    <div class="bpa-create-dialog__body filter-dialog__body">
+                        <div id="usahawan10kFilterMenu" class="filter-menu filter-dialog__filters">
+                            <p class="filter-dialog__empty">Memuatkan pilihan penapis...</p>
+                        </div>
+                    </div>
+                    <footer class="bpa-budget-modal-footer filter-dialog__footer">
+                        <button type="button" id="usahawan10kClearFilters"
+                            class="budget-list-action bpa-budget-save-button filter-dialog__reset">
+                            <span class="budget-list-action-icon"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></span>
+                            <span>Kosongkan Tapis</span>
+                        </button>
+                        <button type="button" id="usahawan10kDoneFilters"
+                            class="budget-list-action bpa-budget-save-button filter-dialog__done">
+                            <span class="budget-list-action-icon"><i class="bi bi-check-lg" aria-hidden="true"></i></span>
+                            <span>Selesai</span>
+                        </button>
+                    </footer>
+                </dialog>
                 <div class="content-card mb-4 participant-table-card usahawan10k-table-card">
                     <div class="participant-table-card-header">
                         <div>

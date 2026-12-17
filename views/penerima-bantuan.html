@@ -25,13 +25,10 @@
                                     <div id="recipientColumnChecklist"></div>
                                 </div>
                             </div>
-                            <div class="filter-menu-wrapper">
-                                <button type="button" id="recipientFilterButton" class="toolbar-button icon-button" title="Tapis"
-                                    aria-controls="recipientFilterMenu" aria-expanded="false">
-                                    <i class="bi bi-funnel"></i>
-                                </button>
-                                <div id="recipientFilterMenu" class="filter-menu"></div>
-                            </div>
+                            <button type="button" id="recipientFilterButton" class="toolbar-button icon-button" title="Tapis"
+                                aria-label="Buka penapis penerima" aria-controls="recipientFilterDialog">
+                                <i class="bi bi-funnel"></i>
+                            </button>
                         </div>
                         <div class="toolbar-actions">
                             <button type="button" id="recipientSaveButton"
@@ -70,6 +67,38 @@
                     </div>
                 </div>
             </div>
+
+            <dialog id="recipientFilterDialog"
+                class="bpa-create-dialog bpa-create-dialog--structured filter-dialog"
+                aria-labelledby="recipientFilterTitle" aria-describedby="recipientFilterDescription">
+                <header class="bpa-create-dialog__header">
+                    <div class="bpa-create-dialog__heading">
+                        <h2 id="recipientFilterTitle">Tapis Penerima Bantuan</h2>
+                        <p id="recipientFilterDescription" class="bpa-create-dialog__subtitle">
+                            Pilih nilai untuk menapis senarai penerima.
+                        </p>
+                    </div>
+                    <button type="button" id="recipientCloseFilters" class="bpa-create-dialog__close"
+                        aria-label="Tutup penapis">&times;</button>
+                </header>
+                <div class="bpa-create-dialog__body filter-dialog__body">
+                    <div id="recipientFilterMenu" class="filter-menu filter-dialog__filters">
+                        <p class="filter-dialog__empty">Memuatkan pilihan penapis...</p>
+                    </div>
+                </div>
+                <footer class="bpa-budget-modal-footer filter-dialog__footer">
+                    <button type="button" id="recipientClearFilters"
+                        class="budget-list-action bpa-budget-save-button filter-dialog__reset">
+                        <span class="budget-list-action-icon"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></span>
+                        <span>Kosongkan Tapis</span>
+                    </button>
+                    <button type="button" id="recipientDoneFilters"
+                        class="budget-list-action bpa-budget-save-button filter-dialog__done">
+                        <span class="budget-list-action-icon"><i class="bi bi-check-lg" aria-hidden="true"></i></span>
+                        <span>Selesai</span>
+                    </button>
+                </footer>
+            </dialog>
 
             <dialog id="recipientAddForm" class="bpa-create-dialog bpa-create-dialog--structured bpa-create-dialog--form"
                 aria-labelledby="recipientAddTitle" aria-describedby="recipientAddDescription">

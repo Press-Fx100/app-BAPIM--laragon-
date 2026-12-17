@@ -960,6 +960,165 @@ function csvCell(array $row, array $headers, array $names): string
     return '';
 }
 
+function participantUlkDetailFields(): array
+{
+    return [
+        'tahun_kelulusan_jkb' => ['TAHUN KELULUSAN JKB'],
+        'agensi_latihan' => ['AGENSI LATIHAN'],
+        'program' => ['PROGRAM'],
+        'tarikh_mula' => ['TARIKH MULA'],
+        'tempoh_pengajian_bulan' => ['TEMPOH PENGAJIAN (BULAN)'],
+        'tarikh_tamat' => ['TARIKH TAMAT'],
+        'tarikh_surat_tawaran_kerja' => ['TARIKH SURAT TAWARAN KERJA'],
+        'nama_syarikat' => ['NAMA SYARIKAT'],
+        'jawatan' => ['JAWATAN'],
+        'gaji_ditawarkan' => ['GAJI DITAWARKAN'],
+        'catatan' => ['CATATAN'],
+        'batch' => ['BATCH'],
+        'pandangan_undang_undang' => [
+            'PANDANGAN UNDANG-UNDANG',
+            'PANDANGAN UNDANG UNDANG',
+        ],
+        'tahun_kemasukan' => ['TAHUN KEMASUKAN'],
+        'tahap' => ['TAHAP'],
+        'tahun_tamat' => ['TAHUN TAMAT'],
+        'status_tamat' => [
+            'STATUS TAMAT BELAJAR (IKUT TARIKH)',
+            'STATUS TAMAT',
+        ],
+        'status_terkini' => [
+            'STATUS TERKINI (IKUT TUNTUTAN BAYARAN)',
+            'STATUS TERKINI',
+        ],
+        'alamat' => ['ALAMAT'],
+        'lokasi_wilayah' => ['LOKASI WILAYAH'],
+        'asnaf' => ['ASNAF'],
+        'pemantauan_aku_janji' => [
+            'SST & AKU JANJI',
+            'PEMANTAUAN AKU JANJI',
+        ],
+        'ketua_keluarga_penerima_bsh' => ['KETUA KELUARGA PENERIMA BSH'],
+        'emel' => ['EMEL', 'EMAIL'],
+        'no_tel_penjaga' => ['NO. TEL PENJAGA', 'NO TEL PENJAGA'],
+        'pemantauan_jawatan' => [
+            'PEMANTAUAN (TEMPAT BEKERJA)',
+            'PEMANTAUAN JAWATAN',
+        ],
+        'jawatan_terkini_tempat_bekerja' => [
+            'JAWATAN TERKINI',
+            'JAWATAN TERKINI (TEMPAT BEKERJA)',
+        ],
+        'pendapatan_terkini_gaji_terkini' => [
+            'PEMANTAUAN (GAJI TERKINI)',
+            'PENDAPATAN TERKINI (GAJI TERKINI)',
+        ],
+        'sst_belajar_ikut_bulan_tahun' => [
+            'PEMANTAUAN (BULAN/TAHUN KERJA)',
+            'SST & BELAJAR (IKUT BULAN/TAHUN)',
+            'SST DAN BELAJAR (IKUT BULAN/TAHUN)',
+        ],
+        'status_bayar_ikut_tuntutan_bayaran' => [
+            'STATUS BAYAR ZAKAT',
+            'STATUS BAYAR (IKUT TUNTUTAN BAYARAN)',
+        ],
+    ];
+}
+
+function participantUlkDetailApiFields(): array
+{
+    $apiFields = [];
+    foreach (array_keys(participantUlkDetailFields()) as $column) {
+        if (in_array($column, ['asnaf', 'catatan'], true)) {
+            continue;
+        }
+        $apiKey = 'ulk' . str_replace(' ', '', ucwords(str_replace('_', ' ', $column)));
+        $apiFields[$apiKey] = $column;
+    }
+    return $apiFields;
+}
+
+function participantUlkDetailValuesFromChanges(array $changes): array
+{
+    $apiFields = array_flip(participantUlkDetailApiFields());
+    $values = [];
+    foreach (participantUlkDetailFields() as $column => $_aliases) {
+        $key = match ($column) {
+            'asnaf', 'catatan' => $column,
+            'program' => array_key_exists('ulkProgram', $changes)
+                ? 'ulkProgram'
+                : (array_key_exists('programs', $changes) ? 'programs' : 'program'),
+            default => $apiFields[$column] ?? '',
+        };
+        $value = $key !== '' ? trim((string)($changes[$key] ?? '')) : '';
+        $values[$column] = $value === '' ? null : $value;
+    }
+    return $values;
+}
+
+function participantUlkDetailUpsertStatement(PDO $pdo): PDOStatement
+{
+    $fields = participantUlkDetailFields();
+    $columns = array_keys($fields);
+    $quotedColumns = array_map(static fn(string $column): string => "`$column`", $columns);
+    $updates = implode(', ', array_map(
+        static fn(string $column): string => "`$column` = VALUES(`$column`)",
+        $columns
+    ));
+    return $pdo->prepare(
+        'INSERT INTO participant_ulk_detail (participant_record_id, ' . implode(', ', $quotedColumns) . ') VALUES (' .
+        implode(', ', array_fill(0, count($columns) + 1, '?')) .
+        ') ON DUPLICATE KEY UPDATE ' . $updates
+    );
+}
+
+function upsertParticipantUlkDetail(
+    PDOStatement $statement,
+    int $participantRecordId,
+    array $row,
+    array $headers
+): void {
+    $fields = participantUlkDetailFields();
+    $values = [$participantRecordId];
+    foreach ($fields as $aliases) {
+        $value = csvCell($row, $headers, $aliases);
+        $values[] = $value === '' ? null : $value;
+    }
+    $statement->execute($values);
+}
+
+function importParticipantUlkDetails(PDO $pdo, array $dataset, array $rows): void
+{
+    if (
+        strtolower((string)($dataset['dataset_type'] ?? '')) !== 'peserta'
+        || strtoupper(trim((string)($dataset['unit_incharge'] ?? ''))) !== 'ULK'
+        || count($rows) < 2
+    ) {
+        return;
+    }
+
+    $headers = normalizedHeaders($rows[0]);
+    if (
+        !in_array('NAMA', $headers, true)
+        || !in_array('KAD PENGENALAN', $headers, true)
+        || !in_array('PROGRAM', $headers, true)
+    ) {
+        return;
+    }
+
+    $findParticipant = $pdo->prepare(
+        'SELECT id FROM participant_records WHERE dataset_id = ? AND source_row_index = ? LIMIT 1'
+    );
+    $upsertDetail = participantUlkDetailUpsertStatement($pdo);
+    foreach (array_slice($rows, 1, null, true) as $rowIndex => $row) {
+        $findParticipant->execute([(int)$dataset['id'], (int)$rowIndex]);
+        $participantRecordId = $findParticipant->fetchColumn();
+        if ($participantRecordId === false) {
+            throw new RuntimeException('Could not link ULK participant details to their source record.');
+        }
+        upsertParticipantUlkDetail($upsertDetail, (int)$participantRecordId, $row, $headers);
+    }
+}
+
 function importDatasetRecords(PDO $pdo, array $dataset, array $rows): void
 {
     if (count($rows) < 2) {
@@ -993,6 +1152,7 @@ function importDatasetRecords(PDO $pdo, array $dataset, array $rows): void
                 csvCell($row, $headers, ['PIC']),
             ]);
         }
+        importParticipantUlkDetails($pdo, $dataset, $rows);
         return;
     }
 
@@ -1076,6 +1236,46 @@ function ensureActiveRecordSchema(PDO $pdo): void
         ) ENGINE=InnoDB"
     );
     $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS participant_ulk_detail (
+            participant_record_id BIGINT UNSIGNED NOT NULL,
+            tahun_kelulusan_jkb VARCHAR(40) NULL,
+            agensi_latihan VARCHAR(255) NULL,
+            program VARCHAR(255) NULL,
+            tarikh_mula VARCHAR(80) NULL,
+            tempoh_pengajian_bulan VARCHAR(80) NULL,
+            tarikh_tamat VARCHAR(80) NULL,
+            tarikh_surat_tawaran_kerja VARCHAR(80) NULL,
+            nama_syarikat VARCHAR(255) NULL,
+            jawatan VARCHAR(255) NULL,
+            gaji_ditawarkan VARCHAR(80) NULL,
+            catatan TEXT NULL,
+            batch VARCHAR(100) NULL,
+            pandangan_undang_undang TEXT NULL,
+            tahun_kemasukan VARCHAR(40) NULL,
+            tahap VARCHAR(100) NULL,
+            tahun_tamat VARCHAR(40) NULL,
+            status_tamat VARCHAR(100) NULL,
+            status_terkini VARCHAR(255) NULL,
+            alamat TEXT NULL,
+            lokasi_wilayah VARCHAR(255) NULL,
+            asnaf VARCHAR(100) NULL,
+            pemantauan_aku_janji VARCHAR(255) NULL,
+            ketua_keluarga_penerima_bsh VARCHAR(255) NULL,
+            emel VARCHAR(254) NULL,
+            no_tel_penjaga VARCHAR(80) NULL,
+            pemantauan_jawatan VARCHAR(255) NULL,
+            jawatan_terkini_tempat_bekerja VARCHAR(255) NULL,
+            pendapatan_terkini_gaji_terkini VARCHAR(100) NULL,
+            sst_belajar_ikut_bulan_tahun VARCHAR(255) NULL,
+            status_bayar_ikut_tuntutan_bayaran VARCHAR(255) NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (participant_record_id),
+            CONSTRAINT fk_participant_ulk_detail_record FOREIGN KEY (participant_record_id)
+                REFERENCES participant_records (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB"
+    );
+    $pdo->exec(
         'CREATE TABLE IF NOT EXISTS active_record_migrations (migration_key VARCHAR(100) NOT NULL, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (migration_key)) ENGINE=InnoDB'
     );
 
@@ -1084,30 +1284,58 @@ function ensureActiveRecordSchema(PDO $pdo): void
         throw new RuntimeException('Could not acquire the active-record migration lock.');
     }
     try {
-        $migrationKey = 'active_records_from_dataset_csv_v1';
+        $datasets = $pdo->query(
+            'SELECT id, dataset_type, unit_incharge, filepath FROM datasets ORDER BY id'
+        )->fetchAll();
         $migration = $pdo->prepare('SELECT 1 FROM active_record_migrations WHERE migration_key = ?');
+        $migrationKey = 'active_records_from_dataset_csv_v1';
         $migration->execute([$migrationKey]);
-        if ($migration->fetchColumn()) {
-            return;
+        if (!$migration->fetchColumn()) {
+            $pdo->beginTransaction();
+            try {
+                foreach ($datasets as $dataset) {
+                    if (!is_file($dataset['filepath'])) {
+                        throw new RuntimeException('Cannot migrate active records because a dataset archive is missing.');
+                    }
+                    importDatasetRecords($pdo, $dataset, csvRowsFromFile($dataset['filepath']));
+                }
+                $recordMigration = $pdo->prepare('INSERT INTO active_record_migrations (migration_key) VALUES (?)');
+                $recordMigration->execute([$migrationKey]);
+                $pdo->commit();
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $error;
+            }
         }
 
-        $datasets = $pdo->query('SELECT id, dataset_type, filepath FROM datasets ORDER BY id')->fetchAll();
-        $pdo->beginTransaction();
-        try {
-            foreach ($datasets as $dataset) {
-                if (!is_file($dataset['filepath'])) {
-                    throw new RuntimeException('Cannot migrate active records because a dataset archive is missing.');
+        $ulkDetailsMigrationKey = 'participant_ulk_details_from_dataset_csv_v1';
+        $migration->execute([$ulkDetailsMigrationKey]);
+        if (!$migration->fetchColumn()) {
+            $pdo->beginTransaction();
+            try {
+                foreach ($datasets as $dataset) {
+                    if (
+                        strtolower((string)$dataset['dataset_type']) !== 'peserta'
+                        || strtoupper(trim((string)$dataset['unit_incharge'])) !== 'ULK'
+                    ) {
+                        continue;
+                    }
+                    if (!is_file($dataset['filepath'])) {
+                        throw new RuntimeException('Cannot migrate ULK participant details because a dataset archive is missing.');
+                    }
+                    importParticipantUlkDetails($pdo, $dataset, csvRowsFromFile($dataset['filepath']));
                 }
-                importDatasetRecords($pdo, $dataset, csvRowsFromFile($dataset['filepath']));
+                $recordMigration = $pdo->prepare('INSERT INTO active_record_migrations (migration_key) VALUES (?)');
+                $recordMigration->execute([$ulkDetailsMigrationKey]);
+                $pdo->commit();
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $error;
             }
-            $recordMigration = $pdo->prepare('INSERT INTO active_record_migrations (migration_key) VALUES (?)');
-            $recordMigration->execute([$migrationKey]);
-            $pdo->commit();
-        } catch (Throwable $error) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $error;
         }
     } finally {
         $pdo->query("SELECT RELEASE_LOCK('bapim_active_record_backfill')")->fetchColumn();
@@ -1318,7 +1546,7 @@ function updateCsvDataset(PDO $pdo, array $dataset, array $rows, string $usernam
     return datasetById($pdo, (int)$dataset['id']) ?? $dataset;
 }
 
-function editMappedRecord(PDO $pdo, array $payload, string $username, bool $participant, bool $delete): void
+function editMappedRecord(PDO $pdo, array $payload, string $username, bool $participant, bool $delete, string $userUnit = ''): void
 {
     $record = is_array($payload['record'] ?? null) ? $payload['record'] : $payload;
     $changes = is_array($payload['changes'] ?? null) ? $payload['changes'] : [];
@@ -1368,10 +1596,30 @@ function editMappedRecord(PDO $pdo, array $payload, string $username, bool $part
         'pic' => 'PIC',
     ];
     $normalizedChanges = [];
+    $normalizedUlkChanges = [];
+    $ulkApiFields = participantUlkDetailApiFields();
     foreach ($changes as $key => $value) {
         $normalizedKey = strtolower(preg_replace('/[^a-z0-9]/i', '', (string)$key) ?? '');
         if (isset($fieldMap[$normalizedKey])) {
             $normalizedChanges[$fieldMap[$normalizedKey]] = (string)$value;
+        } elseif ($participant) {
+            foreach ($ulkApiFields as $apiKey => $column) {
+                if ($normalizedKey === strtolower($apiKey)) {
+                    $normalizedUlkChanges[$column] = trim((string)$value);
+                    break;
+                }
+            }
+        }
+    }
+    $explicitUlkChanges = $normalizedUlkChanges;
+    if ($explicitUlkChanges !== [] && strtoupper(trim($userUnit)) !== 'ULK') {
+        jsonResponse(['success' => false, 'error' => 'Only ULK users can edit ULK participant details.'], 403);
+    }
+    if ($participant) {
+        foreach (['asnaf' => 'asnaf', 'catatan' => 'catatan', 'program' => 'program'] as $recordColumn => $detailColumn) {
+            if (array_key_exists($recordColumn, $normalizedChanges) && !array_key_exists($detailColumn, $normalizedUlkChanges)) {
+                $normalizedUlkChanges[$detailColumn] = $normalizedChanges[$recordColumn];
+            }
         }
     }
 
@@ -1404,18 +1652,24 @@ function editMappedRecord(PDO $pdo, array $payload, string $username, bool $part
         if ($sourceRecordIds !== []) {
             $placeholders = implode(',', array_fill(0, count($sourceRecordIds), '?'));
             $statement = $pdo->prepare(
-                'SELECT record.*, dataset.name AS dataset_name FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.id IN (' . $placeholders . ') AND record.deleted_at IS NULL ORDER BY record.id'
+                'SELECT record.*, dataset.name AS dataset_name, dataset.unit_incharge FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.id IN (' . $placeholders . ') AND record.deleted_at IS NULL ORDER BY record.id'
             );
             $statement->execute($sourceRecordIds);
         } else {
             $statement = $pdo->prepare(
-                'SELECT record.*, dataset.name AS dataset_name FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.kad_pengenalan = ? AND record.deleted_at IS NULL ORDER BY record.id'
+                'SELECT record.*, dataset.name AS dataset_name, dataset.unit_incharge FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.kad_pengenalan = ? AND record.deleted_at IS NULL ORDER BY record.id'
             );
             $statement->execute([$identity]);
         }
         $rows = $statement->fetchAll();
         if ($rows === []) {
             jsonResponse(['success' => false, 'error' => 'Participant record not found.'], 404);
+        }
+        if (
+            $explicitUlkChanges !== []
+            && !array_filter($rows, static fn(array $row): bool => strtoupper(trim((string)($row['unit_incharge'] ?? ''))) === 'ULK')
+        ) {
+            jsonResponse(['success' => false, 'error' => 'No ULK source record is available for this participant.'], 400);
         }
 
         $pdo->beginTransaction();
@@ -1461,6 +1715,69 @@ function editMappedRecord(PDO $pdo, array $payload, string $username, bool $part
                         $progress
                     );
                     $updatedRows++;
+                }
+                if ($normalizedUlkChanges !== [] && strtoupper(trim((string)($row['unit_incharge'] ?? ''))) === 'ULK') {
+                    $rowId = $row['source_row_index'] !== null
+                        ? (string)$row['source_row_index']
+                        : (string)$row['id'];
+                    if (
+                        isset($normalizedUlkChanges['program'])
+                        && !array_key_exists('program', $normalizedChanges)
+                    ) {
+                        $oldProgram = trim((string)$row['program']);
+                        $newProgram = $normalizedUlkChanges['program'];
+                        if ($oldProgram !== $newProgram) {
+                            $updateProgram = $pdo->prepare('UPDATE participant_records SET program = ? WHERE id = ?');
+                            $updateProgram->execute([$newProgram, (int)$row['id']]);
+                            recordActivity(
+                                $pdo,
+                                $activityUsername,
+                                (int)$row['dataset_id'],
+                                (string)$row['dataset_name'],
+                                'UPDATE',
+                                $rowId,
+                                'PROGRAM',
+                                $oldProgram,
+                                $newProgram
+                            );
+                            $updatedRows++;
+                        }
+                    }
+                    $detailFields = participantUlkDetailFields();
+                    $detailColumns = array_keys($detailFields);
+                    $detailSelect = $pdo->prepare(
+                        'SELECT ' . implode(', ', array_map(static fn(string $column): string => "`$column`", $detailColumns)) .
+                        ' FROM participant_ulk_detail WHERE participant_record_id = ?'
+                    );
+                    $detailSelect->execute([(int)$row['id']]);
+                    $detailValues = $detailSelect->fetch(PDO::FETCH_ASSOC) ?: array_fill_keys($detailColumns, null);
+                    $changedDetails = false;
+                    foreach ($normalizedUlkChanges as $column => $value) {
+                        $oldValue = (string)($detailValues[$column] ?? '');
+                        if ($oldValue === $value) {
+                            continue;
+                        }
+                        $detailValues[$column] = $value === '' ? null : $value;
+                        $changedDetails = true;
+                        recordActivity(
+                            $pdo,
+                            $activityUsername,
+                            (int)$row['dataset_id'],
+                            (string)$row['dataset_name'],
+                            'UPDATE',
+                            $rowId,
+                            participantUlkDetailFields()[$column][0] ?? $column,
+                            $oldValue,
+                            $value
+                        );
+                        $updatedRows++;
+                    }
+                    if ($changedDetails) {
+                        participantUlkDetailUpsertStatement($pdo)->execute([
+                            (int)$row['id'],
+                            ...array_values($detailValues),
+                        ]);
+                    }
                 }
             }
             $pdo->commit();
@@ -2152,9 +2469,18 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         if (!canAccessUserPage($user, 'participants') && !canAccessUserPage($user, 'dashboard')) {
             jsonResponse(['success' => false, 'error' => 'You do not have permission to view participant records.'], 403);
         }
+        $isUlkUser = strtoupper(trim((string)($user['unit'] ?? ''))) === 'ULK';
+        $ulkApiFields = $isUlkUser ? participantUlkDetailApiFields() : [];
+        $ulkSelect = '';
+        foreach ($ulkApiFields as $apiKey => $column) {
+            $ulkSelect .= ', ulk.`' . $column . '` AS `' . $apiKey . '`';
+        }
         $participants = [];
         $rows = $pdo->query(
-            'SELECT record.*, dataset.filename, dataset.unit_incharge FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.deleted_at IS NULL ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC'
+            'SELECT record.*, dataset.filename, dataset.unit_incharge' . $ulkSelect .
+            ' FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id' .
+            ($isUlkUser ? ' LEFT JOIN participant_ulk_detail AS ulk ON ulk.participant_record_id = record.id' : '') .
+            ' WHERE record.deleted_at IS NULL ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC'
         )->fetchAll();
         foreach ($rows as $row) {
             $identity = trim((string)$row['kad_pengenalan']);
@@ -2179,6 +2505,11 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                     'sourceFiles' => [],
                     'sourceRecords' => [],
                 ];
+                if ($isUlkUser) {
+                    foreach (array_keys($ulkApiFields) as $apiKey) {
+                        $participants[$identity][$apiKey] = '';
+                    }
+                }
             }
             $item = &$participants[$identity];
             foreach ([
@@ -2197,6 +2528,14 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             $unit = trim((string)($row['unit_incharge'] ?? ''));
             if ($unit === '') {
                 $unit = trim((string)$row['unit']);
+            }
+            if ($isUlkUser && strtoupper(trim((string)($row['unit_incharge'] ?? ''))) === 'ULK') {
+                foreach ($ulkApiFields as $apiKey => $_column) {
+                    $value = trim((string)($row[$apiKey] ?? ''));
+                    if ($participants[$identity][$apiKey] === '' && $value !== '') {
+                        $participants[$identity][$apiKey] = $value;
+                    }
+                }
             }
             if ($unit !== '' && !in_array($unit, $item['units'], true)) {
                 $item['units'][] = $unit;
@@ -2233,7 +2572,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         }
         $output = [];
         foreach (array_values($participants) as $index => $item) {
-            $output[] = [
+            $outputRow = [
                 'index' => $index + 1,
                 'nama' => $item['nama'],
                 'kadPengenalan' => $item['kadPengenalan'],
@@ -2253,8 +2592,14 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 'datasetId' => $item['sourceRecords'][0]['datasetId'] ?? null,
                 'sourceRecords' => $item['sourceRecords'],
             ];
+            if ($isUlkUser) {
+                foreach (array_keys($ulkApiFields) as $apiKey) {
+                    $outputRow[$apiKey] = $item[$apiKey] ?? '';
+                }
+            }
+            $output[] = $outputRow;
         }
-        jsonResponse(['success' => true, 'participants' => $output]);
+        jsonResponse(['success' => true, 'participants' => $output, 'isUlkUser' => $isUlkUser]);
     }
     if ($path === '/api/usahawan-10k' && $method === 'GET') {
         $user = requireApiUser($pdo);
@@ -2503,7 +2848,11 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             $statement = $pdo->prepare("INSERT INTO datasets (name, filename, filepath, row_count, column_count, file_size, dataset_type, unit_incharge, created_at, updated_at, sync_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW(), 'local')");
             $statement->execute([$name, $safeOriginal, $filepath, max(count($rows) - 1, 0), count($rows[0]), strlen($csv), $datasetType, $unitInCharge]);
             $id = (int)$pdo->lastInsertId();
-            importDatasetRecords($pdo, ['id' => $id, 'dataset_type' => $datasetType], $rows);
+            importDatasetRecords($pdo, [
+                'id' => $id,
+                'dataset_type' => $datasetType,
+                'unit_incharge' => $unitInCharge,
+            ], $rows);
             recordActivity($pdo, $account['username'], $id, $name, 'dataset_create', null, $datasetType);
             $pdo->commit();
         } catch (Throwable $error) {
@@ -2532,7 +2881,23 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 jsonResponse(['success' => false, 'error' => 'Selected file does not match this page.'], 400);
             }
             $changes = is_array($payload['changes'] ?? null) ? $payload['changes'] : [];
+            $ulkDetailsToInsert = null;
             if ($participant) {
+                $hasUlkFieldChanges = array_intersect(
+                    array_keys(participantUlkDetailApiFields()),
+                    array_keys($changes)
+                ) !== [];
+                $isUlkDataset = strtoupper(trim((string)($dataset['unit_incharge'] ?? ''))) === 'ULK';
+                $isUlkUser = strtoupper(trim((string)($account['unit'] ?? ''))) === 'ULK';
+                if ($hasUlkFieldChanges && !$isUlkUser) {
+                    jsonResponse(['success' => false, 'error' => 'Only ULK users can add ULK participant details.'], 403);
+                }
+                if ($hasUlkFieldChanges && !$isUlkDataset) {
+                    jsonResponse(['success' => false, 'error' => 'ULK participant details require a ULK source dataset.'], 400);
+                }
+                if ($isUlkDataset && $isUlkUser) {
+                    $ulkDetailsToInsert = participantUlkDetailValuesFromChanges($changes);
+                }
                 $identity = trim((string)($changes['kadPengenalan'] ?? $changes['kp'] ?? ''));
                 if ($identity === '') {
                     jsonResponse(['success' => false, 'error' => 'Kad Pengenalan is required.'], 400);
@@ -2581,6 +2946,12 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             try {
                 $insert->execute([(int)$dataset['id'], ...$values]);
                 $recordId = (int)$pdo->lastInsertId();
+                if ($ulkDetailsToInsert !== null) {
+                    participantUlkDetailUpsertStatement($pdo)->execute([
+                        $recordId,
+                        ...array_values($ulkDetailsToInsert),
+                    ]);
+                }
                 $columnNames = $participant
                     ? ['NAMA', 'KAD PENGENALAN', 'KATEGORI', 'ASNAF', 'JENIS BANTUAN', 'TELEFON', 'PENDAPATAN AWAL/SEBELUM', 'PENDAPATAN SEMASA/SELEPAS', 'STATUS', 'CATATAN', 'PROGRAM', 'UNIT', 'PIC']
                     : ['NAMA', 'KAD PENGENALAN', 'TELEFON', 'EMAIL', 'STATUS', 'PEKERJAAN', 'CATATAN', 'PIC'];
@@ -2612,7 +2983,14 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             }
             jsonResponse(['success' => true, 'datasetId' => (int)$dataset['id'], 'recordId' => $recordId], 201);
         }
-        editMappedRecord($pdo, $payload, $account['username'], $participant, $method === 'DELETE');
+        editMappedRecord(
+            $pdo,
+            $payload,
+            $account['username'],
+            $participant,
+            $method === 'DELETE',
+            (string)($account['unit'] ?? '')
+        );
     }
     if (preg_match('#^/api/upload/datasets/(\d+)/metadata$#', $path, $matches) && $method === 'PUT') {
         $account = requirePageCapability($pdo, 'upload', true);
@@ -6937,6 +7315,15 @@ CSS;
 
     header('Content-Type: text/html; charset=utf-8');
     echo $html;
+    exit;
+}
+
+if (
+    in_array($path, ['/penerima-bantuan', '/peserta-program'], true)
+    && in_array($method, ['GET', 'HEAD'], true)
+    && ($_SERVER['HTTP_X_APP_FRAGMENT'] ?? '') !== 'true'
+) {
+    header('Location: ' . $basePath . '/penerima-peserta', true, 302);
     exit;
 }
 

@@ -541,6 +541,7 @@ async function loadCurrentUser() {
         window.appCurrentUser = {
             username: data.username,
             displayName: displayName.toLocaleUpperCase(),
+            unit: String(data.unit ?? "").toUpperCase(),
             accessLevel: Number(data.accessLevel ?? 2),
             permissions: data.permissions || {}
         };

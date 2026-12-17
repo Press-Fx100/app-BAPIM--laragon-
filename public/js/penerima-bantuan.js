@@ -184,6 +184,10 @@
         if (addForm && addForm.parentElement !== document.body) {
             document.body.appendChild(addForm);
         }
+        const filterDialog = $("recipientFilterDialog");
+        if (filterDialog && filterDialog.parentElement !== document.body) {
+            document.body.appendChild(filterDialog);
+        }
         data = [];
         filtered = [];
         page = 1;
@@ -258,7 +262,28 @@
         bind("recipientConfirmDelete", "click", confirmDelete);
         bind("recipientDeleteOverlay", "click", closeDeleteConfirmation);
         bind("recipientColumnButton", "click", e => menu(e, "recipientColumnMenu", "recipientFilterMenu"));
-        bind("recipientFilterButton", "click", e => menu(e, "recipientFilterMenu", "recipientColumnMenu"));
+        bind("recipientFilterButton", "click", openFilterDialog);
+        bind("recipientCloseFilters", "click", closeFilterDialog);
+        bind("recipientDoneFilters", "click", closeFilterDialog);
+        bind("recipientClearFilters", "click", clearFilters);
+        bind("recipientFilterDialog", "cancel", event => {
+            event.preventDefault();
+            closeFilterDialog();
+        });
+        bind("recipientFilterDialog", "keydown", event => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            const dialog = $("recipientFilterDialog");
+            if (dialog.querySelector(".custom-select.show")) cleanupFilterDialogSelects(dialog);
+            else closeFilterDialog();
+        });
+        bind("recipientFilterDialog", "click", event => {
+            const dialog = $("recipientFilterDialog");
+            if (event.target !== dialog) return;
+            const bounds = dialog.getBoundingClientRect();
+            if (event.clientX < bounds.left || event.clientX > bounds.right
+                || event.clientY < bounds.top || event.clientY > bounds.bottom) closeFilterDialog();
+        });
         bind("recipientSelectAllColumns", "click", () => {
             const all = visible.every(Boolean); visible = columns.map(() => !all); buildColumns(); render();
         });
@@ -323,9 +348,35 @@
         if (b) b.classList.remove("show"); if (a) a.classList.toggle("show");
     }
     function closeMenus(event) {
-        ["recipientColumnMenu", "recipientFilterMenu"].forEach(id => {
+        ["recipientColumnMenu"].forEach(id => {
             const node = $(id); if (node && !node.contains(event.target)) node.classList.remove("show");
         });
+    }
+    function openFilterDialog() {
+        const dialog = $("recipientFilterDialog");
+        if (!dialog || dialog.open) return;
+        dialog.showModal();
+        $("recipientCloseFilters")?.focus();
+    }
+    function closeFilterDialog() {
+        const dialog = $("recipientFilterDialog");
+        if (!dialog?.open) return;
+        cleanupFilterDialogSelects(dialog);
+        if (typeof window.closeBpaCreateDialog === "function") window.closeBpaCreateDialog(dialog);
+        else dialog.close();
+    }
+    function cleanupFilterDialogSelects(dialog) {
+        dialog.querySelectorAll(".custom-select.show").forEach(wrapper => {
+            if (typeof window.closeCustomSelect === "function") window.closeCustomSelect(wrapper);
+        });
+        dialog.querySelectorAll(".custom-select-menu-dialog-portal").forEach(menu => menu.remove());
+        dialog.classList.remove("bpa-create-dialog--select-open");
+    }
+    function clearFilters() {
+        filters = {};
+        page = 1;
+        buildFilters();
+        apply();
     }
     async function load() {
         loadDatasets().catch(error);
@@ -368,7 +419,8 @@
     }
     function buildFilters() {
         const menuNode = $("recipientFilterMenu"); if (!menuNode) return;
-        menuNode.innerHTML = '<div class="filter-title">Tapis</div>';
+        cleanupFilterDialogSelects(menuNode.closest("dialog"));
+        menuNode.replaceChildren();
         columns.forEach(([key, label]) => {
             const counts = {}; let hasEmpty = false;
             data.forEach(row => { const v = value(row, key).trim(); if (v) counts[v] = (counts[v] || 0) + 1; else hasEmpty = true; });
@@ -382,6 +434,12 @@
             field.querySelector("select").addEventListener("change", e => { filters[key] = e.target.value; apply(); });
             menuNode.appendChild(field);
         });
+        if (!menuNode.children.length) {
+            const empty = document.createElement("p");
+            empty.className = "filter-dialog__empty";
+            empty.textContent = "Tiada penapis tersedia untuk rekod ini.";
+            menuNode.appendChild(empty);
+        }
     }
     function apply() {
         const search = $("recipientSearch"), query = search ? search.value.toLowerCase() : "";
@@ -1094,7 +1152,10 @@
             return;
         }
         closeAdd();
+        closeFilterDialog();
         const addForm = $("recipientAddForm");
         if (addForm?.parentElement === document.body) addForm.remove();
+        const filterDialog = $("recipientFilterDialog");
+        if (filterDialog?.parentElement === document.body) filterDialog.remove();
     });
 })();

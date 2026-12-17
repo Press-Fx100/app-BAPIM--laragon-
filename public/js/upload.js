@@ -27,6 +27,35 @@ const USAHAWAN10K_FIELDS = [
     ["status", "STATUS"],
     ["notes", "CATATAN"]
 ];
+const ULK_PARTICIPANT_FIELDS = [
+    ["tahunKelulusanJkb", "TAHUN KELULUSAN JKB"],
+    ["agensiLatihan", "AGENSI LATIHAN"],
+    ["tarikhMula", "TARIKH MULA"],
+    ["tempohPengajianBulan", "TEMPOH PENGAJIAN (BULAN)"],
+    ["tarikhTamat", "TARIKH TAMAT"],
+    ["tarikhSuratTawaranKerja", "TARIKH SURAT TAWARAN KERJA"],
+    ["namaSyarikat", "NAMA SYARIKAT"],
+    ["jawatan", "JAWATAN"],
+    ["gajiDitawarkan", "GAJI DITAWARKAN"],
+    ["batch", "BATCH"],
+    ["pandanganUndangUndang", "PANDANGAN UNDANG-UNDANG", ["PANDANGAN UNDANG UNDANG"]],
+    ["tahunKemasukan", "TAHUN KEMASUKAN"],
+    ["tahap", "TAHAP"],
+    ["tahunTamat", "TAHUN TAMAT"],
+    ["statusTamat", "STATUS TAMAT BELAJAR (IKUT TARIKH)", ["STATUS TAMAT"]],
+    ["statusTerkini", "STATUS TERKINI (IKUT TUNTUTAN BAYARAN)", ["STATUS TERKINI"]],
+    ["alamat", "ALAMAT"],
+    ["lokasiWilayah", "LOKASI WILAYAH"],
+    ["pemantauanAkuJanji", "SST & AKU JANJI", ["PEMANTAUAN AKU JANJI"]],
+    ["ketuaKeluargaPenerimaBsh", "KETUA KELUARGA PENERIMA BSH"],
+    ["emel", "EMEL", ["EMAIL"]],
+    ["noTelPenjaga", "NO. TEL PENJAGA", ["NO TEL PENJAGA"]],
+    ["pemantauanJawatan", "PEMANTAUAN (TEMPAT BEKERJA)", ["PEMANTAUAN JAWATAN"]],
+    ["jawatanTerkiniTempatBekerja", "JAWATAN TERKINI", ["JAWATAN TERKINI (TEMPAT BEKERJA)"]],
+    ["pendapatanTerkiniGajiTerkini", "PEMANTAUAN (GAJI TERKINI)", ["PENDAPATAN TERKINI (GAJI TERKINI)"]],
+    ["sstBelajarIkutBulanTahun", "PEMANTAUAN (BULAN/TAHUN KERJA)", ["SST & BELAJAR (IKUT BULAN/TAHUN)", "SST DAN BELAJAR (IKUT BULAN/TAHUN)"]],
+    ["statusBayarIkutTuntutanBayaran", "STATUS BAYAR ZAKAT", ["STATUS BAYAR (IKUT TUNTUTAN BAYARAN)"]]
+];
 
 let uploadOverlay;
 let uploadCard;
@@ -65,7 +94,11 @@ let participantHeaderMapping = {
     notes: "",
     program: ""
 };
+let participantUlkHeaderMapping = {};
 let participantHeaderMappingContainer;
+let participantUlkHeaderMappingContainer;
+let participantUlkHeaderFieldsContainer;
+let participantUlkHeaderSelects = {};
 let participantNameHeader;
 let participantIdentityHeader;
 let participantCategoryHeader;
@@ -902,6 +935,7 @@ function getParticipantHeaders() {
 }
 
 function renderParticipantHeaderMapping() {
+    renderParticipantUlkHeaderMapping();
     if (uploadMode !== "peserta") {
         participantHeaderMappingContainer.style.display = "none";
         return;
@@ -981,6 +1015,48 @@ function renderParticipantHeaderMapping() {
     participantHeaderMapping.program = participantProgramHeader.value;
 }
 
+function renderParticipantUlkHeaderMapping() {
+    if (!participantUlkHeaderMappingContainer || !participantUlkHeaderFieldsContainer) return;
+    const showUlkMapping = isUlkParticipantUpload() &&
+        (selectedType === "csv" || Boolean(workbook));
+    participantUlkHeaderMappingContainer.style.display = showUlkMapping ? "block" : "none";
+    if (!showUlkMapping) return;
+
+    const headers = getParticipantHeaders();
+    ULK_PARTICIPANT_FIELDS.forEach(([field, label, aliases = []]) => {
+        let select = participantUlkHeaderSelects[field];
+        if (!select) {
+            const wrapper = document.createElement("div");
+            const fieldLabel = document.createElement("label");
+            select = document.createElement("select");
+            select.id = `participantUlk${field[0].toUpperCase()}${field.slice(1)}Header`;
+            select.className = "form-select";
+            select.dataset.participantUlkHeader = field;
+            fieldLabel.htmlFor = select.id;
+            fieldLabel.textContent = label;
+            wrapper.append(fieldLabel, select);
+            participantUlkHeaderFieldsContainer.appendChild(wrapper);
+            participantUlkHeaderSelects[field] = select;
+        }
+
+        const currentValue = participantUlkHeaderMapping[field] || "";
+        select.replaceChildren(new Option("Tidak dipilih", ""));
+        headers.forEach(header => select.add(new Option(header, header)));
+        const candidates = [label, ...(aliases || [])];
+        const detected = candidates.map(candidate =>
+            headers.find(header => header.trim().toLocaleLowerCase() === candidate.toLocaleLowerCase())
+        ).find(Boolean) || "";
+        select.value = headers.includes(currentValue) ? currentValue : detected;
+        participantUlkHeaderMapping[field] = select.value;
+    });
+}
+
+function isUlkParticipantUpload() {
+    return uploadMode === "peserta" &&
+        String(window.appCurrentUser?.unit ?? "").toUpperCase() === "ULK" &&
+        String(uploadUnitInCharge?.value ?? "").toUpperCase() === "ULK";
+}
+
 function participantHeadersAreValid() {
     const mappedHeaders = [
         participantHeaderMapping.name,
@@ -993,7 +1069,8 @@ function participantHeadersAreValid() {
         participantHeaderMapping.incomeAfter,
         participantHeaderMapping.status,
         participantHeaderMapping.notes,
-        participantHeaderMapping.program
+        participantHeaderMapping.program,
+        ...(isUlkParticipantUpload() ? Object.values(participantUlkHeaderMapping) : [])
     ].filter(Boolean);
 
     return Boolean(
@@ -1322,7 +1399,8 @@ function buildParticipantRows(previewOnly = false) {
         incomeAfter,
         status,
         notes,
-        program
+        program,
+        ulkValues
     ) => {
         const cleanIdentity = participantIdentityText(identity);
         const identityKey = cleanIdentity.toUpperCase().replace(/[\s-]+/g, "");
@@ -1344,7 +1422,8 @@ function buildParticipantRows(previewOnly = false) {
                 status: String(status ?? "").trim(),
                 notes: String(notes ?? "").trim(),
                 programs: [],
-                programKeys: new Set()
+                programKeys: new Set(),
+                ulkDetails: {}
             });
         }
 
@@ -1367,6 +1446,10 @@ function buildParticipantRows(previewOnly = false) {
         }
         if (!record.status && status) record.status = String(status).trim();
         if (!record.notes && notes) record.notes = String(notes).trim();
+        Object.entries(ulkValues || {}).forEach(([field, value]) => {
+            const text = String(value ?? "").trim();
+            if (!record.ulkDetails[field] && text) record.ulkDetails[field] = text;
+        });
 
         String(program ?? "")
             .split(",")
@@ -1457,6 +1540,14 @@ function buildParticipantRows(previewOnly = false) {
             ? sheet.headers.indexOf(participantHeaderMapping.notes)
             : -1;
         const programIndex = sheet.headers.indexOf(participantHeaderMapping.program);
+        const ulkIndexes = isUlkParticipantUpload()
+            ? ULK_PARTICIPANT_FIELDS.map(([field]) => [
+                field,
+                participantUlkHeaderMapping[field]
+                    ? sheet.headers.indexOf(participantUlkHeaderMapping[field])
+                    : -1
+            ])
+            : [];
 
         if (nameIndex < 0 || identityIndex < 0 || programIndex < 0) {
             throw new Error(
@@ -1466,6 +1557,10 @@ function buildParticipantRows(previewOnly = false) {
 
         sheet.rows.forEach(row => {
             if (!String(row[programIndex] ?? "").trim()) return;
+            const ulkValues = {};
+            ulkIndexes.forEach(([field, index]) => {
+                ulkValues[field] = index >= 0 ? row[index] : "";
+            });
             addRecord(
                 row[nameIndex],
                 participantIdentityText(row[identityIndex]),
@@ -1477,11 +1572,14 @@ function buildParticipantRows(previewOnly = false) {
                 incomeAfterIndex >= 0 ? row[incomeAfterIndex] : "",
                 statusIndex >= 0 ? row[statusIndex] : "",
                 notesIndex >= 0 ? row[notesIndex] : "",
-                row[programIndex]
+                row[programIndex],
+                ulkValues
             );
         });
     });
 
+    const ulkFields = isUlkParticipantUpload() ? ULK_PARTICIPANT_FIELDS : [];
+    const ulkHeaders = ulkFields.map(([, header]) => header);
     return [
         [
             "NAMA",
@@ -1494,7 +1592,8 @@ function buildParticipantRows(previewOnly = false) {
             "PENDAPATAN SEMASA/SELEPAS",
             "STATUS",
             "CATATAN",
-            "PROGRAM"
+            "PROGRAM",
+            ...ulkHeaders
         ],
         ...Array.from(records.values()).map(record => [
             record.name,
@@ -1507,7 +1606,8 @@ function buildParticipantRows(previewOnly = false) {
             record.incomeAfter,
             record.status,
             record.notes,
-            record.programs.join(", ")
+            record.programs.join(", "),
+            ...ulkFields.map(([field]) => record.ulkDetails[field] || "")
         ])
     ];
 }
@@ -1752,6 +1852,7 @@ function resetUpload(resetSelections = false) {
         notes: "",
         program: ""
     };
+    participantUlkHeaderMapping = {};
     recipientHeaderMapping = {
         name: "", identity: "", phone: "", email: "",
         status: "", notes: "", pic: ""
@@ -1785,6 +1886,7 @@ function resetUpload(resetSelections = false) {
 
     uploadPreviewRows.textContent = "-";
     participantHeaderMappingContainer.style.display = "none";
+    participantUlkHeaderMappingContainer.style.display = "none";
     recipientHeaderMappingContainer.style.display = "none";
     usahawan10kHeaderMappingContainer.style.display = "none";
 
@@ -1833,6 +1935,8 @@ function initializeUploadController() {
     importUploadButton = document.getElementById("importUploadButton");
     uploadDatasetType = document.getElementById("uploadDatasetType");
     participantHeaderMappingContainer = document.getElementById("participantHeaderMapping");
+    participantUlkHeaderMappingContainer = document.getElementById("participantUlkHeaderMapping");
+    participantUlkHeaderFieldsContainer = document.getElementById("participantUlkHeaderFields");
     participantNameHeader = document.getElementById("participantNameHeader");
     participantIdentityHeader = document.getElementById("participantIdentityHeader");
     participantCategoryHeader = document.getElementById("participantCategoryHeader");
@@ -1912,6 +2016,18 @@ function initializeUploadController() {
             renderRecipientHeaderMapping();
             renderUsahawan10kHeaderMapping();
         }
+    });
+
+    uploadUnitInCharge?.addEventListener("change", () => {
+        renderParticipantHeaderMapping();
+        if (selectedFile) updateSheetSelection();
+    });
+
+    participantUlkHeaderFieldsContainer?.addEventListener("change", event => {
+        const select = event.target.closest("[data-participant-ulk-header]");
+        if (!select) return;
+        participantUlkHeaderMapping[select.dataset.participantUlkHeader] = select.value;
+        updateSheetSelection();
     });
 
     [
