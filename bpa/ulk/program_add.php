@@ -56,6 +56,7 @@ $form = [
   'peruntukan_rm' => 0,
   'peruntukan_semasa_rm' => 0,
   'perbelanjaan_rm' => 0,
+  'dana_wakalah_rm' => 0,
   'baki_belanja_rm' => 0,
 
   'status' => 'draft',
@@ -106,6 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $peruntukan_rm = ($form['peruntukan_rm']==='' ? 0 : (is_numeric($form['peruntukan_rm']) ? (float)$form['peruntukan_rm'] : null));
     $peruntukan_semasa_rm = ($form['peruntukan_semasa_rm']==='' ? 0 : (is_numeric($form['peruntukan_semasa_rm']) ? (float)$form['peruntukan_semasa_rm'] : null));
     $perbelanjaan_rm = ($form['perbelanjaan_rm']==='' ? 0 : (is_numeric($form['perbelanjaan_rm']) ? (float)$form['perbelanjaan_rm'] : null));
+    $dana_wakalah_rm = ($form['dana_wakalah_rm']==='' ? 0 : (is_numeric($form['dana_wakalah_rm']) ? (float)$form['dana_wakalah_rm'] : null));
     $baki_belanja_rm = ($form['baki_belanja_rm']==='' ? 0 : (is_numeric($form['baki_belanja_rm']) ? (float)$form['baki_belanja_rm'] : null));
 
     $status = $form['status'] ?? 'draft';
@@ -136,6 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$err && ($peruntukan_rm === null || $peruntukan_rm < 0)) $err = "Peruntukan kontrak mesti nombor (tak boleh negatif).";
     if (!$err && ($peruntukan_semasa_rm === null || $peruntukan_semasa_rm < 0)) $err = "Peruntukan semasa mesti nombor (tak boleh negatif).";
     if (!$err && ($perbelanjaan_rm === null || $perbelanjaan_rm < 0)) $err = "Perbelanjaan mesti nombor (tak boleh negatif).";
+    if (!$err && ($dana_wakalah_rm === null || $dana_wakalah_rm < 0)) $err = "Dana wakalah mesti nombor (tak boleh negatif).";
     if (!$err && ($baki_belanja_rm === null || $baki_belanja_rm < 0)) $err = "Baki belanja mesti nombor (tak boleh negatif).";
 
     if (!$err && $kuota !== null && $sedia !== null && $semasa !== null) {
@@ -168,7 +171,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 VALUES
                   (:unit_id, NULL, :tahun, :nama_program, :nk_jkb, :tarikh_mula, :tarikh_tamat, :tempoh_kontrak,
                    NULL, :kerjasama, :bil_peserta,
-                   :peruntukan, :perbelanjaan, 0, :status, :catatan)
+                   :peruntukan, :perbelanjaan, :wakalah, :status, :catatan)
             ");
             $stmt1->execute([
                 ':unit_id' => $ulk_id,
@@ -182,6 +185,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ':bil_peserta' => (int)($semasa ?? 0),
                 ':peruntukan' => $peruntukan_rm,
                 ':perbelanjaan' => $perbelanjaan_rm,
+                ':wakalah' => $dana_wakalah_rm,
                 ':status' => $status,
                 ':catatan' => ($catatan===''?null:$catatan),
             ]);
@@ -449,6 +453,12 @@ if ($role === 'editor') {
           <label class="form-label">Perbelanjaan (RM)</label>
           <input type="number" step="0.01" name="perbelanjaan_rm" class="form-control"
                  value="<?= htmlspecialchars($form['perbelanjaan_rm']) ?>">
+        </div>
+
+        <div class="col-md-3">
+          <label class="form-label">Dana Wakalah (RM)</label>
+          <input type="number" step="0.01" name="dana_wakalah_rm" class="form-control"
+                 value="<?= htmlspecialchars($form['dana_wakalah_rm']) ?>">
         </div>
 
         <div class="col-md-3">

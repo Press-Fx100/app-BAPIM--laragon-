@@ -138,7 +138,8 @@ let bpaAppAlertTimer = null;
         const control = event.target instanceof Element
             ? event.target.closest("select, input[type='range']")
             : null;
-        if (control || (numberInput && !numberInput.closest(".bpa-create-dialog--agensi"))) return;
+        const modalNumberInput = numberInput?.closest(".bpa-create-dialog, dialog, .modal");
+        if (control || (numberInput && !modalNumberInput)) return;
 
         const targetX = findScrollableTarget(event.target, "x", deltaX);
         const targetY = findScrollableTarget(event.target, "y", deltaY);
@@ -1375,7 +1376,6 @@ function updateProgramReportSummary(table) {
             cardValue.textContent = values[key];
         }
     });
-    animateBpaDashboardKpiNumbers(summary, "[data-program-summary]");
 }
 
 function toggleProgramReportRow(row) {
@@ -1529,7 +1529,11 @@ function updateBpaProgramListResults(root, markup) {
         currentSummaryCards.forEach((value, index) => {
             value.textContent = incomingSummaryCards[index].textContent;
         });
-        animateBpaDashboardKpiNumbers(currentResults, ".summary-number");
+        animateBpaProgramListElement(
+            currentResults.querySelector(".row.g-3.mb-3.no-print"),
+            "bpa-dashboard-content-enter",
+            80
+        );
 
         const currentReport = currentResults.querySelector(".program-report-card");
         const incomingReport = incomingResults.querySelector(".program-report-card");
@@ -1688,6 +1692,8 @@ function animateChangedBpaProgramListText(root, previousRoot, selector, classNam
 
 function animateBpaProgramListTransition(root, previousRoot) {
     root.dataset.programListView = "true";
+    const unitChanged =
+        root.dataset.programListUnit !== previousRoot.dataset.programListUnit;
     const container = root.querySelector(":scope > .container, :scope > .container-fluid");
     const previousContainer = previousRoot.querySelector(":scope > .container, :scope > .container-fluid");
     const titleCardSelector =
@@ -1746,9 +1752,32 @@ function animateBpaProgramListTransition(root, previousRoot) {
     }
 
     const sections = [
-        root.querySelector("[data-program-results] > .row.g-3.mb-3.no-print"),
+        unitChanged ? null : root.querySelector(".program-summary-cards"),
+        unitChanged
+            ? null
+            : root.querySelector("[data-program-results] > .row.g-3.mb-3.no-print"),
         root.querySelector(".program-report-card") || container?.querySelector(":scope > .card:last-child")
     ].filter(Boolean);
+
+    if (unitChanged) {
+        const summaryCards = root.querySelector(".program-summary-cards") ||
+            root.querySelector("[data-program-results] > .row.g-3.mb-3.no-print");
+        if (summaryCards) {
+            const previousSummaryCards = previousRoot.querySelector(".program-summary-cards") ||
+                previousRoot.querySelector("[data-program-results] > .row.g-3.mb-3.no-print");
+            const previousNumbers = previousSummaryCards
+                ? [...previousSummaryCards.querySelectorAll(".summary-number")]
+                    .map(value => value.textContent)
+                : undefined;
+            animateBpaDashboardKpiNumbers(
+                summaryCards,
+                ".summary-number",
+                undefined,
+                previousNumbers,
+                { smoothMissingValues: true }
+            );
+        }
+    }
 
     sections.forEach((section, index) => {
         animateBpaProgramListElement(section, "bpa-dashboard-content-enter", 80 + index * 45);

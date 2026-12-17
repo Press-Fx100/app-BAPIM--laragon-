@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../init.php';
+require_once __DIR__ . '/../laporan/get_program.php';
 require_login();
 
 $name = htmlspecialchars($_SESSION['user']['user_nama'] ?? 'User');
@@ -73,6 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
 $sql = "
 SELECT
   p.program_id,
+  p.bil_peserta AS bil_peserta_paparan,
   p.tahun,
   p.nama_program,
   p.tarikh_mula,
@@ -105,6 +107,7 @@ $sql .= " ORDER BY COALESCE(p.tarikh_mula,'9999-12-31') ASC, p.program_id DESC "
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+$summary = getProgramReportSummary($rows);
 
 // ===== Tahun dropdown (UPU sahaja) =====
 $yearsStmt = $pdo->prepare("SELECT DISTINCT tahun FROM program WHERE unit_id=? ORDER BY tahun DESC");
@@ -236,6 +239,8 @@ if ($role === 'admin') {
       </form>
     </div>
   </div>
+
+  <?php require __DIR__ . '/../laporan/program_summary_cards.php'; ?>
 
   <!-- Table -->
   <div class="card shadow-sm border-0 program-unit-table-card">

@@ -111,6 +111,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $perbelanjaan_raw = trim($_POST['perbelanjaan_rm'] ?? '');
     $perbelanjaan_rm = ($perbelanjaan_raw === '' ? 0 : (is_numeric($perbelanjaan_raw) ? (float)$perbelanjaan_raw : null));
 
+    $wakalah_raw = trim($_POST['dana_wakalah_rm'] ?? '');
+    $dana_wakalah_rm = ($wakalah_raw === '' ? 0 : (is_numeric($wakalah_raw) ? (float)$wakalah_raw : null));
+
     $baki_belanja_raw = trim($_POST['baki_belanja_rm'] ?? '');
     $baki_belanja_rm = ($baki_belanja_raw === '' ? 0 : (is_numeric($baki_belanja_raw) ? (float)$baki_belanja_raw : null));
 
@@ -142,6 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$err && ($peruntukan_rm === null || $peruntukan_rm < 0)) $err = "Peruntukan kontrak mesti nombor (tak boleh negatif).";
     if (!$err && ($peruntukan_semasa_rm === null || $peruntukan_semasa_rm < 0)) $err = "Peruntukan semasa mesti nombor (tak boleh negatif).";
     if (!$err && ($perbelanjaan_rm === null || $perbelanjaan_rm < 0)) $err = "Perbelanjaan mesti nombor (tak boleh negatif).";
+    if (!$err && ($dana_wakalah_rm === null || $dana_wakalah_rm < 0)) $err = "Dana wakalah mesti nombor (tak boleh negatif).";
     if (!$err && ($baki_belanja_rm === null || $baki_belanja_rm < 0)) $err = "Baki belanja mesti nombor (tak boleh negatif).";
 
     if (!$err && $kuota !== null && $sedia !== null && $semasa !== null) {
@@ -172,7 +176,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                   bil_peserta = :bil_peserta,
                   peruntukan_rm = :peruntukan,
                   perbelanjaan_rm = :perbelanjaan,
-                  dana_wakalah_rm = 0,
+                  dana_wakalah_rm = :wakalah,
                   status = :status,
                   catatan = :catatan
                 WHERE program_id = :program_id AND unit_id = :unit_id
@@ -188,6 +192,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ':bil_peserta' => (int)($semasa ?? 0),
                 ':peruntukan' => $peruntukan_rm,
                 ':perbelanjaan' => $perbelanjaan_rm,
+                ':wakalah' => $dana_wakalah_rm,
                 ':status' => $status,
                 ':catatan' => ($catatan===''?null:$catatan),
                 ':program_id' => $program_id,
@@ -475,6 +480,12 @@ if ($role === 'editor') {
           <label class="form-label">Perbelanjaan (RM)</label>
           <input type="number" step="0.01" name="perbelanjaan_rm" class="form-control"
                  value="<?= htmlspecialchars($program['perbelanjaan_rm'] ?? 0) ?>">
+        </div>
+
+        <div class="col-md-3">
+          <label class="form-label">Dana Wakalah (RM)</label>
+          <input type="number" step="0.01" name="dana_wakalah_rm" class="form-control"
+                 value="<?= htmlspecialchars($_POST['dana_wakalah_rm'] ?? $program['dana_wakalah_rm'] ?? 0) ?>">
         </div>
 
         <div class="col-md-3">

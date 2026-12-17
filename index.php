@@ -1381,13 +1381,38 @@ function editMappedRecord(PDO $pdo, array $payload, string $username, bool $part
 
     if ($participant) {
         $identity = trim((string)($record['kadPengenalan'] ?? $record['KAD PENGENALAN'] ?? ''));
-        if ($identity === '') {
+        $sourceRecordIds = [];
+        if (array_key_exists('sourceRecords', $record)) {
+            if (!is_array($record['sourceRecords'])) {
+                jsonResponse(['success' => false, 'error' => 'sourceRecords must be an array.'], 400);
+            }
+            foreach ($record['sourceRecords'] as $sourceRecord) {
+                $recordId = filter_var(
+                    is_array($sourceRecord) ? ($sourceRecord['recordId'] ?? null) : null,
+                    FILTER_VALIDATE_INT
+                );
+                if ($recordId === false || $recordId === null || $recordId < 1) {
+                    jsonResponse(['success' => false, 'error' => 'Invalid participant source record.'], 400);
+                }
+                $sourceRecordIds[] = $recordId;
+            }
+            $sourceRecordIds = array_values(array_unique($sourceRecordIds));
+        }
+        if ($sourceRecordIds === [] && $identity === '') {
             jsonResponse(['success' => false, 'error' => 'kadPengenalan is required.'], 400);
         }
-        $statement = $pdo->prepare(
-            'SELECT record.*, dataset.name AS dataset_name FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.kad_pengenalan = ? AND record.deleted_at IS NULL ORDER BY record.id'
-        );
-        $statement->execute([$identity]);
+        if ($sourceRecordIds !== []) {
+            $placeholders = implode(',', array_fill(0, count($sourceRecordIds), '?'));
+            $statement = $pdo->prepare(
+                'SELECT record.*, dataset.name AS dataset_name FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.id IN (' . $placeholders . ') AND record.deleted_at IS NULL ORDER BY record.id'
+            );
+            $statement->execute($sourceRecordIds);
+        } else {
+            $statement = $pdo->prepare(
+                'SELECT record.*, dataset.name AS dataset_name FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.kad_pengenalan = ? AND record.deleted_at IS NULL ORDER BY record.id'
+            );
+            $statement->execute([$identity]);
+        }
         $rows = $statement->fetchAll();
         if ($rows === []) {
             jsonResponse(['success' => false, 'error' => 'Participant record not found.'], 404);
@@ -2149,6 +2174,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                     'status' => trim((string)$row['status']),
                     'catatan' => trim((string)$row['catatan']),
                     'programs' => [],
+                    'programGroups' => [],
                     'units' => [],
                     'sourceFiles' => [],
                     'sourceRecords' => [],
@@ -2175,6 +2201,13 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             if ($unit !== '' && !in_array($unit, $item['units'], true)) {
                 $item['units'][] = $unit;
             }
+            $programUnit = $unit !== '' ? $unit : 'Unit tidak dinyatakan';
+            if (!isset($item['programGroups'][$programUnit])) {
+                $item['programGroups'][$programUnit] = [
+                    'unit' => $programUnit,
+                    'programs' => [],
+                ];
+            }
             if (!in_array($row['filename'], $item['sourceFiles'], true)) {
                 $item['sourceFiles'][] = $row['filename'];
             }
@@ -2190,6 +2223,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                     $part = trim($part);
                     if ($part !== '' && !in_array($part, $item['programs'], true)) {
                         $item['programs'][] = $part;
+                    }
+                    if ($part !== '' && !in_array($part, $item['programGroups'][$programUnit]['programs'], true)) {
+                        $item['programGroups'][$programUnit]['programs'][] = $part;
                     }
                 }
             }
@@ -2211,6 +2247,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 'catatan' => $item['catatan'],
                 'jumlahProgram' => count($item['programs']),
                 'programs' => $item['programs'],
+                'programGroups' => array_values($item['programGroups']),
                 'unit' => implode(', ', $item['units']),
                 'sourceFile' => implode(', ', $item['sourceFiles']),
                 'datasetId' => $item['sourceRecords'][0]['datasetId'] ?? null,
@@ -4998,7 +5035,8 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         color: #526078;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .summary-card,
-    .bpa-shell-page [data-bpa-list-page="program"] .summary-card {
+    .bpa-shell-page [data-bpa-list-page="program"] .summary-card,
+    .bpa-shell-page .program-summary-cards .summary-card {
         position: relative;
         min-height: 112px;
         overflow: hidden;
@@ -5007,7 +5045,8 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         box-shadow: 0 8px 24px rgba(15, 23, 42, .04) !important;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .summary-card::before,
-    .bpa-shell-page [data-bpa-list-page="program"] .summary-card::before {
+    .bpa-shell-page [data-bpa-list-page="program"] .summary-card::before,
+    .bpa-shell-page .program-summary-cards .summary-card::before {
         position: absolute;
         inset: 0 0 auto;
         height: 3px;
@@ -5015,7 +5054,8 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         content: "";
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .summary-card .card-body,
-    .bpa-shell-page [data-bpa-list-page="program"] .summary-card .card-body {
+    .bpa-shell-page [data-bpa-list-page="program"] .summary-card .card-body,
+    .bpa-shell-page .program-summary-cards .summary-card .card-body {
         display: flex;
         min-height: 112px;
         flex-direction: column;
@@ -5025,7 +5065,8 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         padding: 18px 20px !important;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .summary-card .text-muted,
-    .bpa-shell-page [data-bpa-list-page="program"] .summary-card small.text-muted {
+    .bpa-shell-page [data-bpa-list-page="program"] .summary-card small.text-muted,
+    .bpa-shell-page .program-summary-cards .summary-card small.text-muted {
         color: #748096 !important;
         font-size: 10px;
         font-weight: 700;
@@ -5034,7 +5075,8 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         text-transform: uppercase;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] .summary-card .fs-5,
-    .bpa-shell-page [data-bpa-list-page="program"] .summary-number {
+    .bpa-shell-page [data-bpa-list-page="program"] .summary-number,
+    .bpa-shell-page .program-summary-cards .summary-number {
         color: #1b2639;
         font-size: clamp(18px, 1.55vw, 23px);
         font-weight: 750;
@@ -5055,16 +5097,31 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
     .bpa-shell-page [data-bpa-list-page="program"] .row.g-3.mb-3 > [class*="col-"]:nth-child(1) .summary-card {
         --bpa-list-accent: #3478d4;
     }
+    .bpa-shell-page .program-summary-cards > [class*="col-"]:nth-child(1) .summary-card {
+        --bpa-list-accent: #3478d4;
+    }
     .bpa-shell-page [data-bpa-list-page="program"] .row.g-3.mb-3 > [class*="col-"]:nth-child(2) .summary-card {
+        --bpa-list-accent: #7354c7;
+    }
+    .bpa-shell-page .program-summary-cards > [class*="col-"]:nth-child(2) .summary-card {
         --bpa-list-accent: #7354c7;
     }
     .bpa-shell-page [data-bpa-list-page="program"] .row.g-3.mb-3 > [class*="col-"]:nth-child(3) .summary-card {
         --bpa-list-accent: #21946a;
     }
+    .bpa-shell-page .program-summary-cards > [class*="col-"]:nth-child(3) .summary-card {
+        --bpa-list-accent: #21946a;
+    }
     .bpa-shell-page [data-bpa-list-page="program"] .row.g-3.mb-3 > [class*="col-"]:nth-child(4) .summary-card {
         --bpa-list-accent: #d78a1f;
     }
+    .bpa-shell-page .program-summary-cards > [class*="col-"]:nth-child(4) .summary-card {
+        --bpa-list-accent: #d78a1f;
+    }
     .bpa-shell-page [data-bpa-list-page="program"] .row.g-3.mb-3 > [class*="col-"]:nth-child(5) .summary-card {
+        --bpa-list-accent: #d64553;
+    }
+    .bpa-shell-page .program-summary-cards > [class*="col-"]:nth-child(5) .summary-card {
         --bpa-list-accent: #d64553;
     }
     .bpa-shell-page [data-bpa-list-page="budget"] > .card:last-child,

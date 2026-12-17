@@ -46,8 +46,14 @@
     let programsRenamePromptPromise = null;
     let programsModalClosePromise = null;
 
-    const rowKey = row => `${row.kadPengenalan}:${(row.sourceRecords || [])
-        .map(record => record.recordId ?? `${record.datasetId}:${record.rowIndex}`).join(",")}`;
+    const rowKey = row => {
+        const sourceKeys = (row.sourceRecords || [])
+            .map(record => record.recordId ?? `${record.datasetId}:${record.rowIndex}`)
+            .filter(Boolean);
+        return sourceKeys.length
+            ? `source:${sourceKeys.join(",")}`
+            : `identity:${row.kadPengenalan}`;
+    };
     const cellValue = (row, key) => key === "programs"
         ? (row.programs || []).join(", ")
         : row[key] ?? "";
@@ -410,15 +416,15 @@
             programsButton.className = "budget-row-action";
             programsButton.setAttribute(
                 "aria-label",
-                `Lihat senarai program untuk ${row.nama || row.kadPengenalan || "peserta"}`
+                `Lihat maklumat peserta ${row.nama || row.kadPengenalan || ""}`.trim()
             );
-            programsButton.title = "Lihat senarai program";
+            programsButton.title = "Lihat maklumat peserta";
             programsButton.innerHTML = '<i class="bi bi-three-dots" aria-hidden="true"></i>';
             programsButton.addEventListener("mousedown", event => event.stopPropagation());
             programsButton.addEventListener("dblclick", event => event.stopPropagation());
             programsButton.addEventListener("click", event => {
                 event.stopPropagation();
-                openProgramsModal(row);
+                openParticipantDetailsModal(row);
             });
             actionButtons.appendChild(programsButton);
             if (typeof window.canEditAppPage === "function" && window.canEditAppPage("participants")) {
@@ -463,15 +469,19 @@
         return header.cells[0];
     }
 
-    function openProgramsModal(row) {
+    function openParticipantDetailsModal(row) {
         const dialog = $("participantListProgramsDialog");
         const title = $("participantListProgramsTitle");
         const subtitle = $("participantListProgramsSubtitle");
         const sourceHint = $("participantListProgramsSource");
+        const detailFields = $("participantListParticipantDetails");
         const list = $("participantListPrograms");
-        if (!dialog || !title || !subtitle || !sourceHint || !list) return;
+        if (!dialog || !title || !subtitle || !sourceHint || !detailFields || !list) return;
 
         const programs = normalizeProgramList(row.programs);
+        const programGroups = Array.isArray(row.programGroups) && row.programGroups.length
+            ? row.programGroups
+            : [{ unit: row.unit || "Unit tidak dinyatakan", programs }];
         const canEdit = typeof window.canEditAppPage === "function" &&
             window.canEditAppPage("participants");
         const sourceFiles = Array.isArray(row.sourceFiles)
@@ -480,26 +490,73 @@
         programsModalRow = row;
         programsModalCanEdit = canEdit;
         programsModalOriginals = new Map();
-        title.textContent = "Program Disertai";
-        subtitle.textContent = `${row.nama || row.kadPengenalan || "Peserta"} · ${programs.length} program`;
+        title.textContent = "Maklumat Peserta";
+        subtitle.textContent = participantDetailsSubtitle(row, programs.length);
         sourceHint.textContent = sourceFiles.length
             ? canEdit
-                ? `Apabila disimpan, perubahan program akan dikemas kini dalam semua fail sumber peserta ini: ${sourceFiles.join(", ")}`
+                ? `Perubahan maklumat peserta dan program akan dikemas kini selepas menekan Simpan. Fail sumber: ${sourceFiles.join(", ")}`
                 : `Fail sumber peserta ini: ${sourceFiles.join(", ")}`
             : "Fail sumber tidak diketahui.";
+        const details = [
+            ["nama", "Nama", 3],
+            ["kadPengenalan", "Kad Pengenalan", 1],
+            ["telefon", "Telefon", 1],
+            ["ketegori", "Kategori", 1],
+            ["status", "Status", 1],
+            ["asnaf", "Asnaf", 1],
+            ["jenisBantuan", "Jenis Bantuan", 2],
+            ["incomeBefore", "Pendapatan Awal/Sebelum", 1],
+            ["incomeAfter", "Pendapatan Semasa/Selepas", 1],
+            ["catatan", "Catatan", 4, "textarea"]
+        ];
+        detailFields.replaceChildren(...details.map(([key, label, columnSpan, type]) => {
+            const field = document.createElement("div");
+            field.className = `participant-detail-field participant-detail-field--span-${columnSpan}`;
+            const name = document.createElement("label");
+            const input = document.createElement(type === "textarea" ? "textarea" : "input");
+            const inputId = `participant-detail-${key}`;
+            name.htmlFor = inputId;
+            name.textContent = label;
+            input.id = inputId;
+            input.className = "form-control participant-detail-input";
+            input.dataset.participantDetailField = key;
+            input.dataset.originalValue = String(row[key] ?? "");
+            input.value = String(row[key] ?? "");
+            input.setAttribute("aria-label", label);
+            input.readOnly = !canEdit;
+            if (type === "textarea") input.rows = 3;
+            input.addEventListener("input", () => {
+                persistChange(programsModalRow, key, input.value, input.dataset.originalValue);
+                applyFilters();
+            });
+            field.append(name, input);
+            return field;
+        }));
         list.replaceChildren();
         list.classList.toggle("is-editing", canEdit);
         $("addParticipantListProgram").hidden = !canEdit;
         $("participantListProgramsSaveHint").hidden = !canEdit;
-        if (programs.length) {
-            programs.forEach(program => {
-                if (canEdit) {
-                    appendParticipantProgramInput(program, program);
-                } else {
-                    const item = document.createElement("li");
-                    item.textContent = program;
-                    list.appendChild(item);
-                }
+        const populatedProgramGroups = programGroups
+            .map(group => ({
+                unit: String(group.unit ?? "").trim() || "Unit tidak dinyatakan",
+                programs: normalizeProgramList(group.programs)
+            }))
+            .filter(group => group.programs.length);
+        if (populatedProgramGroups.length) {
+            populatedProgramGroups.forEach(group => {
+                const heading = document.createElement("li");
+                heading.className = "participant-program-unit-heading";
+                heading.textContent = group.unit;
+                list.appendChild(heading);
+                group.programs.forEach(program => {
+                    if (canEdit) {
+                        appendParticipantProgramInput(program, program);
+                    } else {
+                        const item = document.createElement("li");
+                        item.textContent = program;
+                        list.appendChild(item);
+                    }
+                });
             });
         } else if (!canEdit) {
             const item = document.createElement("li");
@@ -511,6 +568,15 @@
         dialog.classList.remove("is-closing");
         if (!dialog.open) dialog.showModal();
         $("closeParticipantListPrograms")?.focus();
+    }
+
+    function participantDetailsSubtitle(row, programCount) {
+        const identity = String(row.kadPengenalan ?? "").trim();
+        return [
+            row.nama || "Peserta",
+            identity,
+            `${programCount} program`
+        ].filter(Boolean).join(" · ");
     }
 
     function normalizeProgramList(value) {
@@ -624,7 +690,7 @@
         const programs = getParticipantProgramsDraft();
         stageParticipantPrograms(programsModalRow, programs);
         $("participantListProgramsSubtitle").textContent =
-            `${programsModalRow.nama || programsModalRow.kadPengenalan || "Peserta"} · ${programs.length} program`;
+            participantDetailsSubtitle(programsModalRow, programs.length);
     }
 
     function hasPendingProgramsDraft() {
