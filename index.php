@@ -1955,7 +1955,33 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             )->fetchAll();
             return true;
         });
-        jsonResponse(['success' => true, 'checks' => $checks]);
+        $apiErrors = [];
+        $logPath = trim((string)ini_get('error_log'));
+        if ($logPath !== '' && is_file($logPath) && is_readable($logPath)) {
+            $logFile = new SplFileObject($logPath, 'r');
+            foreach ($logFile as $line) {
+                if (!preg_match(
+                    '/Application API error for (\/api\/(?:penerima-bantuan|peserta-program)):\s*(.*?)\s+in\s+.+:\d+\s*$/',
+                    trim($line),
+                    $matches
+                )) {
+                    continue;
+                }
+                $message = preg_replace(
+                    '#(?:[A-Za-z]:\\\\|/)[^\r\n,;]*#',
+                    '[path]',
+                    trim($matches[2])
+                ) ?? 'API request failed.';
+                $apiErrors[] = [
+                    'route' => $matches[1],
+                    'message' => substr($message, 0, 300),
+                ];
+                if (count($apiErrors) > 5) {
+                    array_shift($apiErrors);
+                }
+            }
+        }
+        jsonResponse(['success' => true, 'checks' => $checks, 'recentApiErrors' => $apiErrors]);
     }
 
     if ($path === '/api/bpa/upp/dashboard-content' && $method === 'GET') {
