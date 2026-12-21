@@ -94,9 +94,19 @@ function initializeUserManagement() {
                 { label: "SKU", children: [bpaStandalonePageDefinitions[1]] },
                 { label: "Program", children: bpaAccessSections[1].children },
                 {
-                    label: "Penerima & Peserta",
+                    label: "Penerima Bantuan & Usahawan 10K",
                     children: bapimPageDefinitions.filter(page =>
-                        ["recipients", "participants", "usahawan10k", "upload", "dataset"].includes(page.key)
+                        ["recipients", "usahawan10k"].includes(page.key)
+                    )
+                },
+                {
+                    label: "Peserta Program",
+                    children: bapimPageDefinitions.filter(page => page.key === "participants")
+                },
+                {
+                    label: "Set Data",
+                    children: bapimPageDefinitions.filter(page =>
+                        ["upload", "dataset"].includes(page.key)
                     )
                 }
             ]
