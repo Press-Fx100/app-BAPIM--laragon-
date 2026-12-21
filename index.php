@@ -142,6 +142,7 @@ function defaultPagePermissions(int $accessLevel, string $unit = ''): array
         'bpaDashboardULK' => ['access' => $accessLevel <= 1 || $unit === 'ULK', 'edit' => false],
         'bpaBudget' => ['access' => $accessLevel <= 1, 'edit' => $editable],
         'bpaSku' => ['access' => $accessLevel <= 1, 'edit' => $editable],
+        'bpaAgensi' => ['access' => $accessLevel <= 1, 'edit' => $editable],
         'bpaPrograms' => ['access' => false, 'edit' => false],
         'bpaProgramsBPA' => ['access' => $accessLevel <= 1, 'edit' => false],
         'bpaProgramsUPP' => ['access' => $accessLevel <= 1 || $unit === 'UPP', 'edit' => $editable || $unit === 'UPP'],
@@ -166,6 +167,7 @@ function defaultPagePermissions(int $accessLevel, string $unit = ''): array
     $permissions['bpa']['access'] = $permissions['bpaDashboard']['access']
         || $permissions['bpaBudget']['access']
         || $permissions['bpaSku']['access']
+        || $permissions['bpaAgensi']['access']
         || $permissions['bpaPrograms']['access'];
     return $permissions;
 }
@@ -219,6 +221,14 @@ function userPagePermissions(array $user): array
                 }
             }
         }
+        if (!is_array($stored['bpaAgensi'] ?? null)
+            || !array_key_exists('access', $stored['bpaAgensi'])) {
+            $permissions['bpaAgensi']['access'] = $permissions['bpaSku']['access'];
+            if (!is_array($stored['bpaAgensi'] ?? null)
+                || !array_key_exists('edit', $stored['bpaAgensi'])) {
+                $permissions['bpaAgensi']['edit'] = $permissions['bpaSku']['edit'];
+            }
+        }
         foreach (['bpaDashboard', 'bpaPrograms'] as $section) {
             $legacyPermission = is_array($stored[$section] ?? null)
                 ? $stored[$section]
@@ -257,6 +267,7 @@ function userPagePermissions(array $user): array
     $permissions['bpa']['access'] = $permissions['bpaDashboard']['access']
         || $permissions['bpaBudget']['access']
         || $permissions['bpaSku']['access']
+        || $permissions['bpaAgensi']['access']
         || $permissions['bpaPrograms']['access'];
     $permissions['manageUsers']['edit'] = $permissions['manageUsers']['access'];
     return $permissions;
@@ -296,6 +307,26 @@ function normalizeSubmittedPagePermissions(
                 $provided['access'] = $legacy['access'];
             }
         }
+        if ($page === 'bpaAgensi' && !isset($provided['access'])) {
+            $legacy = is_array($submitted) ? ($submitted['bpaSku'] ?? null) : null;
+            if (!is_array($legacy)) {
+                $legacy = $fallback['bpaSku'] ?? null;
+            }
+            if (!is_array($legacy)) {
+                $legacy = is_array($submitted) ? ($submitted['bpa'] ?? null) : null;
+            }
+            if (!is_array($legacy)) {
+                $legacy = $fallback['bpa'] ?? null;
+            }
+            if (is_array($legacy)) {
+                if (array_key_exists('access', $legacy)) {
+                    $provided['access'] = $legacy['access'];
+                }
+                if (array_key_exists('edit', $legacy)) {
+                    $provided['edit'] = $legacy['edit'];
+                }
+            }
+        }
         if (in_array($page, ['bpaBudget', 'bpaSku'], true) && !isset($provided['access'])) {
             $legacy = is_array($submitted) ? ($submitted['bpa'] ?? null) : null;
             if (!is_array($legacy)) {
@@ -331,6 +362,7 @@ function normalizeSubmittedPagePermissions(
     $normalized['bpa']['access'] = $normalized['bpaDashboard']['access']
         || $normalized['bpaBudget']['access']
         || $normalized['bpaSku']['access']
+        || $normalized['bpaAgensi']['access']
         || $normalized['bpaPrograms']['access'];
     return $normalized;
 }
@@ -406,6 +438,7 @@ function defaultUserLandingPath(array $user): ?string
     }
     if (canAccessUserPage($user, 'bpaBudget')) return '/bpa/admin/bajet_list';
     if (canAccessUserPage($user, 'bpaSku')) return '/bpa/admin/sku_list';
+    if (canAccessUserPage($user, 'bpaAgensi')) return '/bpa/admin/agensi_list';
     if (canAccessUserPage($user, 'recipientParticipants')) return '/penerima-bantuan';
     if (canAccessUserPage($user, 'recipients')) return '/penerima-bantuan';
     if (canAccessUserPage($user, 'participants')) return '/peserta-program';
@@ -497,7 +530,10 @@ function requiredBpaPageForPath(string $path, ?PDO $pdo = null): string
     if (preg_match('#^/bpa/admin/bajet(?:_|/|\\.|$)#i', $route)) {
         return 'bpaBudget';
     }
-    if (preg_match('#^/bpa/admin/(?:sku|agensi)(?:_|/|\\.|$)#i', $route)) {
+    if (preg_match('#^/bpa/admin/agensi(?:_|/|\\.|$)#i', $route)) {
+        return 'bpaAgensi';
+    }
+    if (preg_match('#^/bpa/admin/sku(?:_|/|\\.|$)#i', $route)) {
         return 'bpaSku';
     }
     if (preg_match('#^/bpa/(upp|uak|upu|upa|ulk)/program_#i', $route, $match)) {

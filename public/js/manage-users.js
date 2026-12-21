@@ -38,7 +38,7 @@ function initializeUserManagement() {
     const accessList = document.getElementById("managedUserAccessList");
     const bapimPageDefinitions = [
         { key: "recipients", label: "Penerima Bantuan", editable: true, action: "Boleh sunting rekod" },
-        { key: "participants", label: "Peserta Program", editable: true, action: "Boleh sunting rekod" },
+        { key: "participants", label: "Senarai Peserta Program", editable: true, action: "Boleh sunting rekod" },
         { key: "usahawan10k", label: "Usahawan 10K", editable: true, action: "Boleh sunting rekod" },
         { key: "upload", label: "Muat Naik Set Data", editable: true, action: "Boleh muat naik dan urus set data" },
         { key: "dataset", label: "Paparan Set Data", editable: true, action: "Boleh sunting set data" },
@@ -55,7 +55,8 @@ function initializeUserManagement() {
     ];
     const bpaStandalonePageDefinitions = [
         { key: "bpaBudget", label: "Senarai Bajet", editable: true, action: "Boleh urus bajet" },
-        { key: "bpaSku", label: "Senarai SKU", editable: true, action: "Boleh urus SKU" }
+        { key: "bpaSku", label: "Senarai SKU", editable: true, action: "Boleh urus SKU" },
+        { key: "bpaAgensi", label: "Senarai Agensi", editable: true, action: "Boleh urus Agensi" }
     ];
     const bpaAccessSections = [
         {
@@ -92,6 +93,7 @@ function initializeUserManagement() {
                 { label: "Dashboard", children: bpaAccessSections[0].children },
                 { label: "Bajet", children: [bpaStandalonePageDefinitions[0]] },
                 { label: "SKU", children: [bpaStandalonePageDefinitions[1]] },
+                { label: "Agensi", children: [bpaStandalonePageDefinitions[2]] },
                 { label: "Program", children: bpaAccessSections[1].children },
                 {
                     label: "Penerima Bantuan & Usahawan 10K",
@@ -213,7 +215,7 @@ function initializeUserManagement() {
         const permissions = Object.fromEntries(pageDefinitions.map(page => [
             page.key,
             {
-                access: ["bpaBudget", "bpaSku"].includes(page.key)
+                access: ["bpaBudget", "bpaSku", "bpaAgensi"].includes(page.key)
                     ? level <= 1
                     : page.key === "manageUsers" ? level <= 1 : true,
                 edit: page.editable ? editable : page.key === "manageUsers" && level <= 1
@@ -291,9 +293,12 @@ function initializeUserManagement() {
             const legacySection = bpaAccessSections.find(section =>
                 section.children.some(child => child.key === page.key)
             );
-            const legacyAccess = legacySection && level <= 1
-                ? permissions?.[legacySection.key]?.access
-                : undefined;
+            const legacyPagePermission = page.key === "bpaAgensi" ? permissions?.bpaSku : undefined;
+            const legacyAccess = typeof legacyPagePermission?.access === "boolean"
+                ? legacyPagePermission.access
+                : legacySection && level <= 1
+                    ? permissions?.[legacySection.key]?.access
+                    : undefined;
             const access = typeof provided?.access === "boolean"
                 ? provided.access
                 : typeof legacyAccess === "boolean" ? legacyAccess : defaults[page.key].access;
@@ -301,7 +306,11 @@ function initializeUserManagement() {
                 access,
                 edit: page.key === "manageUsers"
                     ? access
-                    : page.editable && access && (typeof provided?.edit === "boolean" ? provided.edit : defaults[page.key].edit)
+                    : page.editable && access && (typeof provided?.edit === "boolean"
+                        ? provided.edit
+                        : typeof legacyPagePermission?.edit === "boolean"
+                            ? legacyPagePermission.edit
+                            : defaults[page.key].edit)
             };
         });
         result.account.access = true;
