@@ -3,11 +3,15 @@
 
     const columns = [
         ["nama", "NAMA"], ["kadPengenalan", "KAD PENGENALAN"],
-        ["telefon", "TELEFON"], ["email", "EMAIL"], ["statusPekerjaan", "PEKERJAAN"],
+        ["telefon", "TELEFON"], ["email", "EMAIL"],
+        ["statusPekerjaan", "STATUS PEKERJAAN"],
         ["status", "STATUS"], ["catatan", "CATATAN"],
+        ["pekerjaan", "PEKERJAAN"], ["pendapatanSemasa", "PENDAPATAN SEMASA"],
+        ["lokasiKerja", "LOKASI KERJA"],
+        ["statusBayarZakatDalamKawasanWilayah", "STATUS BAYAR ZAKAT (DALAM KAWASAN WILAYAH)"],
         ["pic", "PIC"], ["sourceFile", "SUMBER FAIL"]
     ];
-    const pageSize = 100;
+    const pageSize = 25;
     const $ = id => document.getElementById(id);
     let data = [], filtered = [], page = 1, sortKey = "", sortDirection = "asc";
     let visible = columns.map(c => !["sourceFile", "pic"].includes(c[0]));
@@ -326,7 +330,16 @@
                 `#recipientTableBody td[data-row="${active.row}"][data-col="${active.col}"]`
             );
             if (!currentCell) return;
-            if (["status", "statusPekerjaan", "pic", "catatan"].includes(columns[targetCol - 1]?.[0])) {
+            if ([
+                "status",
+                "statusPekerjaan",
+                "pekerjaan",
+                "pendapatanSemasa",
+                "lokasiKerja",
+                "statusBayarZakatDalamKawasanWilayah",
+                "pic",
+                "catatan"
+            ].includes(columns[targetCol - 1]?.[0])) {
                 edit(currentCell, targetRow, targetCol, undefined, event);
             } else {
                 focusSelectedCell(targetRow, targetCol);
@@ -567,7 +580,16 @@
             if (currentEdit) {
                 if (
                     currentEdit.cell !== td ||
-                    !["status", "statusPekerjaan", "pic", "catatan"].includes(columns[colIndex - 1]?.[0])
+                    ![
+                        "status",
+                        "statusPekerjaan",
+                        "pekerjaan",
+                        "pendapatanSemasa",
+                        "lokasiKerja",
+                        "statusBayarZakatDalamKawasanWilayah",
+                        "pic",
+                        "catatan"
+                    ].includes(columns[colIndex - 1]?.[0])
                 ) return;
                 const finish = currentEdit.finish;
                 finish(false).then(() => {
@@ -1038,7 +1060,20 @@
         if (form?.open) window.closeBpaCreateDialog(form);
     }
     async function addRecord() {
-        const fields = [["nama", "recipientAddNama"], ["kadPengenalan", "recipientAddKP"], ["telefon", "recipientAddTelefon"], ["email", "recipientAddEmail"], ["status", "recipientAddStatus"], ["statusPekerjaan", "recipientAddStatusPekerjaan"], ["pic", "recipientAddPIC"], ["catatan", "recipientAddCatatan"]];
+        const fields = [
+            ["nama", "recipientAddNama"],
+            ["kadPengenalan", "recipientAddKP"],
+            ["telefon", "recipientAddTelefon"],
+            ["email", "recipientAddEmail"],
+            ["status", "recipientAddStatus"],
+            ["statusPekerjaan", "recipientAddStatusPekerjaan"],
+            ["pekerjaan", "recipientAddPekerjaan"],
+            ["pendapatanSemasa", "recipientAddPendapatanSemasa"],
+            ["lokasiKerja", "recipientAddLokasiKerja"],
+            ["statusBayarZakatDalamKawasanWilayah", "recipientAddZakatWilayah"],
+            ["pic", "recipientAddPIC"],
+            ["catatan", "recipientAddCatatan"]
+        ];
         const changes = {}; fields.forEach(([key, id]) => { const input = $(id); changes[key] = input ? input.value : ""; });
         const datasetId = $("recipientAddDataset") && $("recipientAddDataset").value;
         try {

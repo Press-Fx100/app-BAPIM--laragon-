@@ -1,9 +1,42 @@
 <main class="main-content">
     <div class="dashboard-content participant-page data-content-pending">
-        <div class="content-card mb-4 dataset-page-header sku-search-card-standard">
-            <div>
+        <header class="recipient-participant-title">
+            <div class="recipient-participant-title-copy">
                 <h4>Peserta Program</h4>
                 <p>Senarai peserta dan program yang disertai.</p>
+            </div>
+            <div class="recipient-participant-title-actions" aria-label="Tindakan peserta">
+                <button type="button" id="participantAddButton" data-permission-edit="participants"
+                    class="recipient-participant-title-action recipient-participant-title-action--add"
+                    title="Tambah Rekod" aria-label="Tambah Rekod">
+                    <span class="recipient-participant-title-action-icon" aria-hidden="true">
+                        <i class="bi bi-plus-lg"></i>
+                    </span>
+                    <span>Tambah</span>
+                </button>
+                <button type="button" id="participantExportButton"
+                    class="recipient-participant-title-action recipient-participant-title-action--excel"
+                    title="Muat turun Excel" aria-label="Muat turun Excel">
+                    <span class="recipient-participant-title-action-icon" aria-hidden="true">
+                        <i class="bi bi-file-earmark-spreadsheet"></i>
+                    </span>
+                    <span>Excel</span>
+                </button>
+                <a id="participantUploadButton" href="/muat-naik" data-app-navigation data-access-page="upload"
+                    class="recipient-participant-title-action recipient-participant-title-action--upload"
+                    title="Muat Naik &amp; Set Data" aria-label="Muat Naik &amp; Set Data">
+                    <span class="recipient-participant-title-action-icon" aria-hidden="true">
+                        <i class="bi bi-cloud-arrow-up"></i>
+                    </span>
+                    <span>Muat Naik</span>
+                </a>
+            </div>
+        </header>
+
+        <div class="content-card mb-4 dataset-page-header sku-search-card-standard">
+            <div>
+                <h4>Carian Peserta Program</h4>
+                <p>Cari rekod peserta dan tapis mengikut program.</p>
             </div>
             <div class="dataset-header-controls">
                 <div class="search-toolbar-group">
@@ -36,18 +69,6 @@
                                 class="toolbar-button icon-button dataset-save-button" disabled
                                 title="Disimpan" aria-label="Disimpan">
                                 <i class="bi bi-floppy"></i>
-                            </button>
-                            <button type="button" id="participantExportButton" class="toolbar-button icon-button"
-                                title="Muat turun Excel" aria-label="Muat turun Excel">
-                                <i class="bi bi-download" aria-hidden="true"></i>
-                            </button>
-                            <a id="participantUploadButton" href="/muat-naik" data-app-navigation data-access-page="upload"
-                                class="toolbar-button icon-button" title="Muat Naik &amp; Set Data"
-                                aria-label="Muat Naik &amp; Set Data">
-                                <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
-                            </a>
-                            <button type="button" id="participantAddButton" data-permission-edit="participants" class="toolbar-button icon-button" title="Tambah Rekod" aria-label="Tambah Rekod">
-                                <i class="bi bi-plus-lg"></i>
                             </button>
                         </div>
                     </div>

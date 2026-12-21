@@ -17,7 +17,6 @@ function canAccessAppPage(page) {
     if (Number(user.accessLevel) === 0) return true;
     if (page === "recipientParticipants") {
         return canAccessAppPage("recipients")
-            || canAccessAppPage("participants")
             || canAccessAppPage("usahawan10k");
     }
     return user.permissions?.[page]?.access === true;
@@ -32,7 +31,7 @@ function canEditAppPage(page) {
             ".recipient-participant-shell [data-recipient-participant-view][aria-pressed='true']"
         )?.dataset.recipientParticipantView;
         if (activeView) return canEditAppPage(activeView);
-        return ["recipients", "participants", "usahawan10k"].some(canEditAppPage);
+        return ["recipients", "usahawan10k"].some(canEditAppPage);
     }
     return canAccessAppPage(page) && user.permissions?.[page]?.edit === true;
 }
@@ -40,8 +39,9 @@ function canEditAppPage(page) {
 function pagePermissionForPath(path) {
     if (path === "/") return "dashboard";
     if (path === "/upp-dashboard") return "bpaDashboardUPP";
-    if (path === "/penerima-peserta") return "recipientParticipants";
-    if (path === "/penerima-bantuan") return "recipients";
+    if (path === "/penerima-peserta" || path === "/penerima-bantuan") {
+        return "recipientParticipants";
+    }
     if (path === "/peserta-program") return "participants";
     if (path === "/muat-naik") return "upload";
     if (path === "/set-data" || path.startsWith("/set-data/")) return "dataset";
@@ -244,12 +244,10 @@ function updatePageInfo() {
         title = "Profil Pengguna";
     } else if (path === "/pengurusan-pengguna") {
         title = "Pengurusan Pengguna";
-    } else if (path === "/penerima-peserta") {
-        title = "Penerima Bantuan & Peserta Program";
+    } else if (path === "/penerima-peserta" || path === "/penerima-bantuan") {
+        title = "Penerima Bantuan & Usahawan 10K";
     } else if (path === "/peserta-program") {
         title = "Peserta Program";
-    } else if (path === "/penerima-bantuan") {
-        title = "Penerima Bantuan";
     } else if (path === "/cipta-akaun") {
         title = "Cipta Akaun";
     } else if (path.startsWith("/bpa/")) {

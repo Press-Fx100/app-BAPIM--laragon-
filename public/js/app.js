@@ -293,6 +293,44 @@ function closeBpaCreateDialog(dialog) {
 
 window.closeBpaCreateDialog = closeBpaCreateDialog;
 
+const dialogBackdropPointerStarts = new WeakMap();
+document.addEventListener("pointerdown", event => {
+    const dialog = event.target instanceof HTMLDialogElement
+        ? event.target
+        : event.target instanceof Element
+            ? event.target.closest("dialog")
+            : null;
+    if (!dialog?.open) return;
+
+    const bounds = dialog.getBoundingClientRect();
+    const startedOutside = event.target === dialog && (
+        event.clientX < bounds.left || event.clientX > bounds.right
+        || event.clientY < bounds.top || event.clientY > bounds.bottom
+    );
+    dialogBackdropPointerStarts.set(dialog, { startedOutside });
+}, true);
+
+document.addEventListener("click", event => {
+    const dialog = event.target instanceof HTMLDialogElement
+        ? event.target
+        : event.target instanceof Element
+            ? event.target.closest("dialog")
+            : null;
+    if (!dialog?.open) return;
+
+    const pointerStart = dialogBackdropPointerStarts.get(dialog);
+    dialogBackdropPointerStarts.delete(dialog);
+    if (event.target !== dialog) return;
+
+    const bounds = dialog.getBoundingClientRect();
+    const endedOutside = event.clientX < bounds.left || event.clientX > bounds.right
+        || event.clientY < bounds.top || event.clientY > bounds.bottom;
+    if (pointerStart?.startedOutside && endedOutside) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+}, true);
+
 document.addEventListener("click", event => {
     const noteTrigger = event.target instanceof Element
         ? event.target.closest("[data-sku-note-open], [data-budget-note-open]")
@@ -407,6 +445,7 @@ document.addEventListener("pointerdown", event => {
         return;
     }
 
+    cancelAppScrollAnimation(wrapper);
     tableHeaderDrag = {
         header,
         wrapper,
@@ -792,14 +831,18 @@ function beginPageLoading() {
     document.body.classList.add("app-page-loading");
 }
 
-function waitForPageLoadTasks(tasks) {
-    return Promise.allSettled(tasks).then(results => {
+async function waitForPageLoadTasks(tasks) {
+    let completed = 0;
+    while (completed < tasks.length) {
+        const batch = tasks.slice(completed);
+        completed = tasks.length;
+        const results = await Promise.allSettled(batch);
         results.forEach(result => {
             if (result.status === "rejected") {
                 console.error("Page initialization failed:", result.reason);
             }
         });
-    });
+    }
 }
 
 function waitForStylesheets() {
@@ -978,15 +1021,17 @@ function updateActiveNavigation(pathname) {
         const page =
             pathname === "/"
                 ? "dashboard"
-                : pathname === "/muat-naik" ||
-                    pathname.startsWith("/set-data") ||
-                    pathname === "/penerima-peserta" ||
-                    pathname === "/peserta-program" ||
-                    pathname === "/penerima-bantuan"
-                    ? "penerima-peserta"
-                    : pathname === "/aktiviti-pengguna"
-                        ? "user"
-                        : "";
+                : pathname === "/muat-naik"
+                    ? "muat-naik"
+                    : pathname === "/peserta-program"
+                        ? "peserta-program"
+                        : pathname.startsWith("/set-data") ||
+                            pathname === "/penerima-peserta" ||
+                            pathname === "/penerima-bantuan"
+                            ? "penerima-bantuan"
+                            : pathname === "/aktiviti-pengguna"
+                                ? "user"
+                                : "";
 
         item.classList.toggle(
             "active",
@@ -5884,7 +5929,10 @@ async function navigateTo(url, replace = false) {
         target.pathname = window.appUrl(target.pathname);
     }
     let targetPathname = appPathname(target.pathname);
-    if (targetPathname === "/bpa/admin/dashboard_admin") {
+    if (targetPathname === "/penerima-peserta") {
+        target.pathname = window.appUrl("/penerima-bantuan");
+        targetPathname = "/penerima-bantuan";
+    } else if (targetPathname === "/bpa/admin/dashboard_admin") {
         target.pathname = window.appUrl("/bpa/dashboard");
         targetPathname = "/bpa/dashboard";
     } else {

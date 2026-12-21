@@ -717,11 +717,15 @@ function getDatasetId() {
 function findColumnIndex(column) {
     const value = normalizeDatasetHeader(column);
     const employmentAliases = ["statuspekerjaan", "pekerjaan"];
+    const exactIndex = headers.findIndex(header =>
+        normalizeDatasetHeader(header) === value
+    );
+    if (exactIndex >= 0) return exactIndex;
+    if (!employmentAliases.includes(value)) return -1;
 
     return headers.findIndex(header => {
         const candidate = normalizeDatasetHeader(header);
-        return candidate === value ||
-            (employmentAliases.includes(candidate) && employmentAliases.includes(value));
+        return employmentAliases.includes(candidate);
     });
 }
 
@@ -820,36 +824,7 @@ function normalizeDatasetHeaders() {
         return changed;
     }
 
-    let employmentIndex = headers.findIndex(header =>
-        ["statuspekerjaan", "pekerjaan"].includes(normalizeDatasetHeader(header))
-    );
-    const statusIndex = headers.findIndex(header =>
-        normalizeDatasetHeader(header) === "status"
-    );
-
-    if (employmentIndex === -1) return false;
-
-    let changed = headers[employmentIndex] !== "PEKERJAAN";
-    headers[employmentIndex] = "PEKERJAAN";
-
-    const targetEmploymentIndex = statusIndex === -1
-        ? employmentIndex
-        : employmentIndex > statusIndex
-            ? statusIndex
-            : statusIndex - 1;
-
-    if (employmentIndex !== targetEmploymentIndex) {
-        const [employmentHeader] = headers.splice(employmentIndex, 1);
-        headers.splice(targetEmploymentIndex, 0, employmentHeader);
-        rows.forEach(row => {
-            const [employmentValue] = row.splice(employmentIndex, 1);
-            row.splice(targetEmploymentIndex, 0, employmentValue);
-        });
-
-        changed = true;
-    }
-
-    return changed;
+    return false;
 }
 
 function addRecordFieldsForDataset() {
@@ -862,13 +837,61 @@ function addRecordFieldsForDataset() {
         ];
     }
 
+    const hasStatusPekerjaan = headers.some(header =>
+        normalizeDatasetHeader(header) === "statuspekerjaan"
+    );
+    const hasPekerjaan = headers.some(header =>
+        normalizeDatasetHeader(header) === "pekerjaan"
+    );
+    const hasJenisPekerjaan = headers.some(header =>
+        normalizeDatasetHeader(header) === "jenispekerjaan"
+    );
+    const employmentFields = (hasStatusPekerjaan && hasPekerjaan) || hasJenisPekerjaan
+        ? [
+            {
+                id: "addStatusPekerjaan",
+                label: "Status Pekerjaan",
+                headers: hasStatusPekerjaan ? ["statuspekerjaan"] : ["statuspekerjaan", "pekerjaan"]
+            },
+            {
+                id: "addPekerjaan",
+                label: "Pekerjaan",
+                headers: hasStatusPekerjaan && hasPekerjaan
+                    ? ["pekerjaan"]
+                    : ["jenispekerjaan"]
+            }
+        ]
+        : [
+            { id: "addStatusPekerjaan", label: "Status Pekerjaan", headers: ["statuspekerjaan", "pekerjaan"] }
+        ];
+    const optionalFields = [
+        {
+            id: "addPendapatanSemasa",
+            label: "Pendapatan Semasa",
+            headers: ["pendapatansemasa", "pendapatansemasaselepas"]
+        },
+        {
+            id: "addLokasiKerja",
+            label: "Lokasi Kerja",
+            headers: ["lokasikerja", "lokasitempatkerja"]
+        },
+        {
+            id: "addStatusBayarZakatDalamKawasanWilayah",
+            label: "Status Bayar Zakat (Dalam Kawasan Wilayah)",
+            headers: ["statusbayarzakatdalamkawasanwilayah"]
+        }
+    ].filter(field =>
+        headers.some(header => field.headers.includes(normalizeDatasetHeader(header)))
+    );
+
     return [
         { id: "addNama", label: "Nama", headers: ["nama"] },
         { id: "addKP", label: "KP", headers: ["kp", "kadpengenalan"] },
         { id: "addTelefon", label: "Telefon", headers: ["telefon"] },
         { id: "addEmail", label: "Email", headers: ["email"] },
         { id: "addStatus", label: "Status", headers: ["status"], status: true },
-        { id: "addStatusPekerjaan", label: "Pekerjaan", headers: ["statuspekerjaan", "pekerjaan"] },
+        ...employmentFields,
+        ...optionalFields,
         { id: "addPIC", label: "PIC", headers: ["pic"] },
         { id: "addCatatan", label: "Catatan", headers: ["catatan"], textarea: true, full: true }
     ];

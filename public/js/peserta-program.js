@@ -45,14 +45,45 @@
         ["ulkSstBelajarIkutBulanTahun", "PEMANTAUAN (BULAN/TAHUN KERJA)"],
         ["ulkStatusBayarIkutTuntutanBayaran", "STATUS BAYAR ZAKAT"]
     ];
+    const ulkModalFields = [
+        { key: "ulkTahunKelulusanJkb", label: "Tahun Kelulusan JKB", span: 1 },
+        { key: "ulkAgensiLatihan", label: "Agensi Latihan", span: 3 },
+        { key: "ulkTarikhMula", label: "Tarikh Mula", span: 1, type: "date" },
+        { key: "ulkTarikhTamat", label: "Tarikh Tamat", span: 1, type: "date" },
+        { key: "ulkTempohPengajianBulan", label: "Tempoh Pengajian (Bulan)", span: 1 },
+        { key: "ulkTarikhSuratTawaranKerja", label: "Tarikh Surat Tawaran Kerja", span: 1, type: "date" },
+        { key: "ulkNamaSyarikat", label: "Nama Syarikat", span: 2 },
+        { key: "ulkJawatan", label: "Jawatan", span: 2 },
+        { key: "ulkGajiDitawarkan", label: "Gaji Ditawarkan", span: 1 },
+        { key: "ulkBatch", label: "Batch", span: 1 },
+        { key: "ulkPandanganUndangUndang", label: "Pandangan Undang-Undang", span: 4, type: "textarea" },
+        { key: "ulkTahunKemasukan", label: "Tahun Kemasukan", span: 1 },
+        { key: "ulkTahap", label: "Tahap", span: 1 },
+        { key: "ulkTahunTamat", label: "Tahun Tamat", span: 1 },
+        { key: "ulkStatusTamat", label: "Status Tamat Belajar (Ikut Tarikh)", span: 1 },
+        { key: "ulkStatusTerkini", label: "Status Terkini (Ikut Tuntutan Bayaran)", span: 1 },
+        { key: "ulkAlamat", label: "Alamat", span: 4, type: "textarea" },
+        { key: "ulkLokasiWilayah", label: "Lokasi", span: 1 },
+        { key: "ulkPemantauanAkuJanji", label: "SST & Aku Janji", span: 1, type: "checkbox" },
+        { key: "ulkKetuaKeluargaPenerimaBsh", label: "Ketua Keluarga Penerima BSH", span: 1 },
+        { key: "ulkEmel", label: "Emel", span: 1 },
+        { key: "ulkNoTelPenjaga", label: "No. Tel Penjaga", span: 1 },
+        { key: "ulkJawatanTerkiniTempatBekerja", label: "Jawatan Terkini", span: 2 },
+        { section: "Pemantauan" },
+        { key: "ulkPemantauanJawatan", label: "Tempat Kerja", span: 3 },
+        { key: "ulkPendapatanTerkiniGajiTerkini", label: "Gaji Terkini", span: 3 },
+        { key: "ulkSstBelajarIkutBulanTahun", label: "Bulan/Tahun Kerja", span: 3 }
+    ];
     let columns = [...baseColumns];
     const defaultVisibleColumns = () => columns.map(([key]) =>
         !["incomeBefore", "incomeAfter", "unit", "sourceFile"].includes(key)
     );
-    const pageSize = 100;
+    const pageSize = 25;
     const $ = id => document.getElementById(id);
     let rows = [];
     let filteredRows = [];
+    const searchableTextByRow = new WeakMap();
+    const rowIndexByRow = new WeakMap();
     let visibleColumns = defaultVisibleColumns();
     let columnWidths = [45, ...columns.map(() => 160), 84];
     let currentPage = 1;
@@ -77,6 +108,7 @@
     let programsRenamePromptPromise = null;
     let programsModalClosePromise = null;
     let isUlkUser = false;
+    let filterMenuBuilt = false;
 
     const rowKey = row => {
         const sourceKeys = (row.sourceRecords || [])
@@ -130,7 +162,7 @@
                 document.body.appendChild(overlay);
             }
         });
-        renderParticipantUlkFields($("participantAddUlkFields"), {}, true);
+        renderParticipantUlkFields($("participantAddUlkFields"), {}, true, null, true);
         rows = [];
         filteredRows = [];
         columns = [...baseColumns];
@@ -167,6 +199,53 @@
             selectionAnchor = null;
             selectionRange = null;
         };
+        const cellFromEvent = event => {
+            const cell = event.target instanceof Element
+                ? event.target.closest("td.excel-cell")
+                : null;
+            return cell && body.contains(cell) ? cell : null;
+        };
+        body.addEventListener("mousedown", event => {
+            const cell = cellFromEvent(event);
+            if (cell) beginCellSelection(event, cell);
+        });
+        body.addEventListener("mouseover", event => {
+            const cell = cellFromEvent(event);
+            if (!cell || !mouseSelecting) return;
+            if (event.relatedTarget instanceof Node && cell.contains(event.relatedTarget)) return;
+            selectRange(Number(cell.dataset.rowIndex), Number(cell.dataset.columnIndex));
+        });
+        body.addEventListener("dblclick", event => {
+            const cell = cellFromEvent(event);
+            if (!cell) return;
+            const columnIndex = Number(cell.dataset.columnIndex);
+            const row = rows[Number(cell.dataset.rowIndex)];
+            const key = columns[columnIndex]?.[0];
+            if (row && key) startEditing(cell, row, key);
+        });
+        body.addEventListener("keydown", event => {
+            const cell = cellFromEvent(event);
+            if (!cell) return;
+            const columnIndex = Number(cell.dataset.columnIndex);
+            const row = rows[Number(cell.dataset.rowIndex)];
+            const key = columns[columnIndex]?.[0];
+            if (row && key) handleCellKey(event, cell, row, key, columnIndex);
+        });
+        body.addEventListener("click", event => {
+            const button = event.target instanceof Element
+                ? event.target.closest(".participant-row-actions button")
+                : null;
+            if (!button || !body.contains(button)) return;
+            const rowIndex = Number(button.closest(".row-action-cell")?.dataset.rowIndex);
+            const row = rows[rowIndex];
+            if (!row) return;
+            event.stopPropagation();
+            if (button.classList.contains("budget-row-action")) {
+                openParticipantDetailsModal(row);
+            } else if (button.classList.contains("row-delete-button")) {
+                openDeleteConfirmation(row);
+            }
+        });
         $("participantSearch").addEventListener("input", applyFilters);
         $("participantAddButton").addEventListener("click", openAddForm);
         $("participantSaveButton").addEventListener("click", saveChanges);
@@ -271,10 +350,7 @@
         const pathname = typeof window.appPathname === "function"
             ? window.appPathname(window.location.pathname)
             : window.location.pathname;
-        if (
-            pathname === "/peserta-program" ||
-            (pathname === "/penerima-peserta" && $("participantTableBody"))
-        ) return;
+        if (pathname === "/peserta-program") return;
         closeAddForm();
         closeProgramsModal().catch(showError);
         closeFilterDialog();
@@ -288,6 +364,7 @@
     });
 
     async function load() {
+        filterMenuBuilt = false;
         loadDatasetOptions().catch(error => {
             console.error(error);
             const loading = $("participantLoading");
@@ -308,8 +385,8 @@
             visibleColumns = defaultVisibleColumns();
             columnWidths = [45, ...columns.map(() => 160), 84];
             rows = result.participants || [];
+            rows.forEach((row, index) => rowIndexByRow.set(row, index));
             buildColumnMenu();
-            buildFilterMenu();
             applyFilters();
         } catch (error) {
             console.error(error);
@@ -340,39 +417,103 @@
 
     function syncAddUlkSection() {
         const section = $("participantAddUlkSection");
+        const statusInput = $("participantAddStatus");
+        const statusLabel = $("participantAddForm")?.querySelector('label[for="participantAddStatus"]');
         if (section) section.hidden = !isUlkUser;
+        if (statusInput) {
+            if (isUlkUser) {
+                statusInput.dataset.participantUlkField = "ulkStatusBayarIkutTuntutanBayaran";
+            } else {
+                delete statusInput.dataset.participantUlkField;
+            }
+        }
+        if (statusLabel) statusLabel.textContent = isUlkUser ? "Status Bayar Zakat" : "Status";
         if (!isUlkUser) {
             $("participantAddUlkFields")?.querySelectorAll("[data-participant-ulk-field]")
                 .forEach(input => { input.value = ""; });
         }
     }
 
-    function renderParticipantUlkFields(container, row, canEdit, onInput) {
+    function participantDateInputValue(value) {
+        const text = String(value ?? "").trim();
+        if (!text || text === "-") return "";
+        const isoDate = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[ T])/);
+        if (isoDate) {
+            const [, year, month, day] = isoDate;
+            return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+        }
+
+        const parts = text.match(/^(\d{1,2})[/. -](\d{1,2})[/. -](\d{2,4})$/);
+        if (!parts) return "";
+        let first = Number(parts[1]);
+        let second = Number(parts[2]);
+        const year = parts[3].length === 2 ? `20${parts[3]}` : parts[3];
+        const month = first > 12 ? second : second > 12 ? first : second;
+        const day = first > 12 ? first : second > 12 ? second : first;
+        const date = new Date(Number(year), month - 1, day);
+        if (
+            month < 1 || month > 12 || day < 1 || day > 31 ||
+            date.getFullYear() !== Number(year) ||
+            date.getMonth() !== month - 1 ||
+            date.getDate() !== day
+        ) return "";
+        return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+
+    function renderParticipantUlkFields(container, row, canEdit, onInput, useModalLayout = false) {
         if (!container) return;
-        container.replaceChildren(...ulkColumns
-            .filter(([key]) => key !== "ulkProgram")
-            .map(([key, label]) => {
-                const field = document.createElement("div");
-                field.className = "participant-detail-field participant-detail-field--span-2";
-                const name = document.createElement("label");
-                const input = document.createElement("input");
-                input.type = "text";
-                input.className = "form-control participant-detail-input";
-                input.dataset.participantUlkField = key;
-                input.value = String(row[key] ?? "");
+        const fields = useModalLayout
+            ? ulkModalFields
+            : ulkColumns
+                .filter(([key]) => key !== "ulkProgram")
+                .map(([key, label]) => ({ key, label, span: 2 }));
+        container.replaceChildren(...fields.map(fieldConfig => {
+            if (fieldConfig.section) {
+                const section = document.createElement("h4");
+                section.className = "participant-detail-subsection-title";
+                section.textContent = fieldConfig.section;
+                return section;
+            }
+            const { key, label, span, type = "text" } = fieldConfig;
+            const field = document.createElement("div");
+            field.className = `participant-detail-field participant-detail-field--span-${span}`;
+            if (type === "checkbox") field.classList.add("participant-detail-field--checkbox");
+            const name = document.createElement("label");
+            const input = document.createElement(type === "textarea" ? "textarea" : "input");
+            if (type === "checkbox") input.type = "checkbox";
+            input.className = "form-control participant-detail-input";
+            input.dataset.participantUlkField = key;
+            if (type === "checkbox") {
+                input.checked = ["TRUE", "1", "YES", "YA"].includes(
+                    String(row[key] ?? "").trim().toUpperCase()
+                );
+                input.disabled = !canEdit;
+            } else {
+                if (type === "date") input.type = "date";
+                input.value = type === "date"
+                    ? participantDateInputValue(row[key])
+                    : String(row[key] ?? "");
                 input.readOnly = !canEdit;
-                input.setAttribute("aria-label", label);
-                name.textContent = label;
-                field.append(name, input);
-                if (onInput) input.addEventListener("input", () => onInput(key, input.value));
-                return field;
-            }));
+                if (type === "textarea") input.rows = 3;
+            }
+            input.setAttribute("aria-label", label);
+            name.textContent = label;
+            field.append(name, input);
+            if (onInput) {
+                input.addEventListener(type === "checkbox" ? "change" : "input", () =>
+                    onInput(key, type === "checkbox" ? (input.checked ? "TRUE" : "FALSE") : input.value)
+                );
+            }
+            return field;
+        }));
     }
 
     function participantUlkFormValues(container) {
         const values = {};
         container?.querySelectorAll("[data-participant-ulk-field]").forEach(input => {
-            values[input.dataset.participantUlkField] = input.value.trim();
+            values[input.dataset.participantUlkField] = input.type === "checkbox"
+                ? (input.checked ? "TRUE" : "FALSE")
+                : input.value.trim();
         });
         return values;
     }
@@ -393,6 +534,10 @@
     function openFilterDialog() {
         const dialog = $("participantFilterDialog");
         if (!dialog || dialog.open) return;
+        if (!filterMenuBuilt) {
+            buildFilterMenu();
+            filterMenuBuilt = true;
+        }
         dialog.showModal();
         $("participantCloseFilters")?.focus();
     }
@@ -417,6 +562,7 @@
         filters = {};
         currentPage = 1;
         buildFilterMenu();
+        filterMenuBuilt = true;
         applyFilters();
     }
 
@@ -485,8 +631,7 @@
     function applyFilters() {
         const query = ($("participantSearch").value || "").trim().toLowerCase();
         filteredRows = rows.filter(row => {
-            const searchable = Object.values(row).flat().join(" ").toLowerCase();
-            if (query && !searchable.includes(query)) return false;
+            if (query && !participantSearchText(row).includes(query)) return false;
             return Object.entries(filters).every(([key, value]) => {
                 if (!value) return true;
                 const valuesForRow = key === "programs" ? row.programs || [] : [row[key]];
@@ -506,6 +651,21 @@
         }
         currentPage = Math.min(currentPage, Math.max(1, Math.ceil(filteredRows.length / pageSize)));
         render();
+    }
+
+    function participantSearchText(row) {
+        let searchable = searchableTextByRow.get(row);
+        if (searchable === undefined) {
+            searchable = Object.values(row).flat().join(" ").toLowerCase();
+            searchableTextByRow.set(row, searchable);
+        }
+        return searchable;
+    }
+
+    function refreshParticipantSearchText(row) {
+        if (searchableTextByRow.has(row)) {
+            searchableTextByRow.set(row, Object.values(row).flat().join(" ").toLowerCase());
+        }
     }
 
     function render() {
@@ -530,10 +690,10 @@
         applyWidth(actionHeader, columns.length + 1);
         headerRow.appendChild(actionHeader);
         const body = $("participantTableBody");
-        body.innerHTML = "";
+        const renderedRows = document.createDocumentFragment();
         const start = (currentPage - 1) * pageSize;
         filteredRows.slice(start, start + pageSize).forEach((row, offset) => {
-            const actualIndex = rows.indexOf(row);
+            const actualIndex = rowIndexByRow.get(row) ?? -1;
             const tr = document.createElement("tr");
             const numberCell = document.createElement("td");
             numberCell.className = "row-select-cell";
@@ -553,17 +713,12 @@
                 td.tabIndex = 0;
                 td.dataset.rowIndex = String(actualIndex);
                 td.dataset.columnIndex = String(columnIndex);
-                td.addEventListener("mousedown", event => beginCellSelection(event, td));
-                td.addEventListener("mouseenter", () => {
-                    if (mouseSelecting) selectRange(actualIndex, columnIndex);
-                });
-                td.addEventListener("dblclick", () => startEditing(td, row, key));
-                td.addEventListener("keydown", event => handleCellKey(event, td, row, key, columnIndex));
                 applyWidth(td, columnIndex + 1);
                 tr.appendChild(td);
             });
             const actionCell = document.createElement("td");
             actionCell.className = "row-action-cell";
+            actionCell.dataset.rowIndex = String(actualIndex);
             applyWidth(actionCell, columns.length + 1);
             const actionButtons = document.createElement("div");
             actionButtons.className = "participant-row-actions";
@@ -576,12 +731,6 @@
             );
             programsButton.title = "Lihat maklumat peserta";
             programsButton.innerHTML = '<i class="bi bi-three-dots" aria-hidden="true"></i>';
-            programsButton.addEventListener("mousedown", event => event.stopPropagation());
-            programsButton.addEventListener("dblclick", event => event.stopPropagation());
-            programsButton.addEventListener("click", event => {
-                event.stopPropagation();
-                openParticipantDetailsModal(row);
-            });
             actionButtons.appendChild(programsButton);
             if (typeof window.canEditAppPage === "function" && window.canEditAppPage("participants")) {
                 const deleteButton = document.createElement("button");
@@ -593,16 +742,13 @@
                 );
                 deleteButton.title = "Padam rekod";
                 deleteButton.innerHTML = '<i class="bi bi-trash3" aria-hidden="true"></i>';
-                deleteButton.addEventListener("click", event => {
-                    event.stopPropagation();
-                    openDeleteConfirmation(row);
-                });
                 actionButtons.appendChild(deleteButton);
             }
             actionCell.appendChild(actionButtons);
             tr.appendChild(actionCell);
-            body.appendChild(tr);
+            renderedRows.appendChild(tr);
         });
+        body.replaceChildren(renderedRows);
         applyWidth(numberCellForHeader(headerRow), 0);
         updatePagination();
         updateSelection();
@@ -658,7 +804,9 @@
             ["kadPengenalan", "Kad Pengenalan", 1],
             ["telefon", "Telefon", 1],
             ["ketegori", "Kategori", 1],
-            ["status", "Status", 1],
+            ...(isUlkUser
+                ? [["ulkStatusBayarIkutTuntutanBayaran", "Status Bayar Zakat", 1]]
+                : [["status", "Status", 1]]),
             ["asnaf", "Asnaf", 1],
             ["jenisBantuan", "Jenis Bantuan", 2],
             ["incomeBefore", "Pendapatan Awal/Sebelum", 1],
@@ -695,9 +843,13 @@
             row,
             isUlkUser && canEdit,
             (key, value) => {
-                persistChange(programsModalRow, key, value, String(row[key] ?? ""));
+                const oldValue = ["ulkTarikhMula", "ulkTarikhTamat", "ulkTarikhSuratTawaranKerja"].includes(key)
+                    ? participantDateInputValue(row[key])
+                    : String(row[key] ?? "");
+                persistChange(programsModalRow, key, value, oldValue);
                 applyFilters();
-            }
+            },
+            true
         );
         list.replaceChildren();
         list.classList.toggle("is-editing", canEdit);
@@ -980,9 +1132,10 @@
         if (!dialog?.open || dialog.classList.contains("is-closing")) return;
 
         programsModalClosePromise = (async () => {
-            await handlePendingProgramInputChanges();
+            if (programsModalCanEdit && (hasPendingProgramsDraft() || programsRenamePromptPromise)) {
+                await handlePendingProgramInputChanges();
+            }
             recordProgramsModalHistory();
-            applyFilters();
             dialog.classList.add("is-closing");
             await new Promise(resolve => {
                 let finished = false;
@@ -1635,6 +1788,7 @@
             const originalPrograms = existing?.oldValue ?? normalizeProgramList(oldValue);
             row.programs = programs;
             row.jumlahProgram = programs.length;
+            refreshParticipantSearchText(row);
             if (sameProgramLists(programs, originalPrograms)) {
                 pendingChanges.delete(pendingKey);
             } else {
@@ -1649,6 +1803,7 @@
         }
 
         row[key] = value;
+        refreshParticipantSearchText(row);
         const pendingKey = `${rowKey(row)}:${key}`;
         const existing = pendingChanges.get(pendingKey);
         if (value === oldValue || (existing && existing.oldValue === value)) pendingChanges.delete(pendingKey);
@@ -1756,7 +1911,7 @@
             programs: getNewParticipantPrograms().join(", ")
         };
         if (!$("participantAddUlkSection").hidden) {
-            Object.assign(changes, participantUlkFormValues($("participantAddUlkFields")));
+            Object.assign(changes, participantUlkFormValues($("participantAddForm")));
         }
         try {
             const response = await fetch("/api/peserta-program/records", {

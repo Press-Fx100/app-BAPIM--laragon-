@@ -1230,9 +1230,10 @@ function openChartFilter(columnIndex, value) {
         }
     });
 
-    params.set("view", dashboardMode === "participants" ? "participants" : "recipients");
+    const isParticipantView = dashboardMode === "participants";
+    if (!isParticipantView) params.set("view", "recipients");
     const query = params.toString();
-    const destination = "/penerima-peserta";
+    const destination = isParticipantView ? "/peserta-program" : "/penerima-bantuan";
     const url = `${destination}${query ? `?${query}` : ""}`;
 
     window.dispatchEvent(
@@ -2822,7 +2823,7 @@ function openUppRecipientChartFilter(category) {
     params.set(filterName, normalizeFilterValue(category));
     if (selectedPIC) params.set("pic", selectedPIC);
     window.dispatchEvent(new CustomEvent("app:navigate", {
-        detail: { url: `/penerima-peserta?${params.toString()}` }
+        detail: { url: `/penerima-bantuan?${params.toString()}` }
     }));
 }
 

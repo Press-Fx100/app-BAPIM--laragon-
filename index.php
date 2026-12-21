@@ -381,7 +381,6 @@ function canAccessUserPage(array $user, string $page): bool
     $permissions = userPagePermissions($user);
     if ($page === 'recipientParticipants') {
         return (bool)($permissions['recipients']['access'] ?? false)
-            || (bool)($permissions['participants']['access'] ?? false)
             || (bool)($permissions['usahawan10k']['access'] ?? false);
     }
     return (bool)($permissions[$page]['access'] ?? false);
@@ -407,7 +406,7 @@ function defaultUserLandingPath(array $user): ?string
     }
     if (canAccessUserPage($user, 'bpaBudget')) return '/bpa/admin/bajet_list';
     if (canAccessUserPage($user, 'bpaSku')) return '/bpa/admin/sku_list';
-    if (canAccessUserPage($user, 'recipientParticipants')) return '/penerima-peserta';
+    if (canAccessUserPage($user, 'recipientParticipants')) return '/penerima-bantuan';
     if (canAccessUserPage($user, 'recipients')) return '/penerima-bantuan';
     if (canAccessUserPage($user, 'participants')) return '/peserta-program';
     if (canAccessUserPage($user, 'upload')) return '/muat-naik';
@@ -543,8 +542,7 @@ function requiredPageForPath(string $path): ?string
 {
     if ($path === '/') return 'dashboard';
     if ($path === '/upp-dashboard') return 'bpaDashboardUPP';
-    if ($path === '/penerima-peserta') return 'recipientParticipants';
-    if ($path === '/penerima-bantuan') return 'recipients';
+    if ($path === '/penerima-peserta' || $path === '/penerima-bantuan') return 'recipientParticipants';
     if ($path === '/peserta-program') return 'participants';
     if ($path === '/muat-naik') return 'upload';
     if ($path === '/set-data' || preg_match('#^/set-data/\\d+$#', $path)) return 'dataset';
@@ -960,6 +958,31 @@ function csvCell(array $row, array $headers, array $names): string
     return '';
 }
 
+function recipientCsvFieldValues(array $row, array $headers): array
+{
+    $hasStatusPekerjaan = in_array('STATUS PEKERJAAN', $headers, true);
+    $pekerjaan = $hasStatusPekerjaan
+        ? csvCell($row, $headers, ['PEKERJAAN'])
+        : '';
+    if ($pekerjaan === '') {
+        $pekerjaan = csvCell($row, $headers, ['JENIS PEKERJAAN']);
+    }
+    return [
+        'status_pekerjaan' => csvCell($row, $headers, ['STATUS PEKERJAAN', 'PEKERJAAN']),
+        'pekerjaan' => $pekerjaan,
+        'pendapatan_semasa' => csvCell($row, $headers, ['PENDAPATAN SEMASA', 'PENDAPATAN SEMASA/SELEPAS']),
+        'lokasi_kerja' => csvCell($row, $headers, ['LOKASI KERJA', 'LOKASI TEMPAT KERJA']),
+        'status_bayar_zakat_dalam_kawasan_wilayah' => csvCell(
+            $row,
+            $headers,
+            [
+                'STATUS BAYAR ZAKAT (DALAM KAWASAN WILAYAH)',
+                'STATUS BAYAR ZAKAT DALAM KAWASAN WILAYAH',
+            ]
+        ),
+    ];
+}
+
 function participantUlkDetailFields(): array
 {
     return [
@@ -1164,9 +1187,10 @@ function importDatasetRecords(PDO $pdo, array $dataset, array $rows): void
     }
 
     $insert = $pdo->prepare(
-        'INSERT INTO recipient_records (dataset_id, source_row_index, nama, kad_pengenalan, telefon, email, status, status_pekerjaan, catatan, pic) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id'
+        'INSERT INTO recipient_records (dataset_id, source_row_index, nama, kad_pengenalan, telefon, email, status, status_pekerjaan, pekerjaan, pendapatan_semasa, lokasi_kerja, status_bayar_zakat_dalam_kawasan_wilayah, catatan, pic) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id'
     );
     foreach (array_slice($rows, 1, null, true) as $rowIndex => $row) {
+        $recipientFields = recipientCsvFieldValues($row, $headers);
         $insert->execute([
             (int)$dataset['id'],
             (int)$rowIndex,
@@ -1175,7 +1199,11 @@ function importDatasetRecords(PDO $pdo, array $dataset, array $rows): void
             csvCell($row, $headers, ['TELEFON']),
             csvCell($row, $headers, ['EMAIL']),
             csvCell($row, $headers, ['STATUS']),
-            csvCell($row, $headers, ['PEKERJAAN', 'STATUS PEKERJAAN']),
+            $recipientFields['status_pekerjaan'],
+            $recipientFields['pekerjaan'],
+            $recipientFields['pendapatan_semasa'],
+            $recipientFields['lokasi_kerja'],
+            $recipientFields['status_bayar_zakat_dalam_kawasan_wilayah'],
             csvCell($row, $headers, ['CATATAN']),
             csvCell($row, $headers, ['PIC']),
         ]);
@@ -1195,6 +1223,10 @@ function ensureActiveRecordSchema(PDO $pdo): void
             email VARCHAR(254) NOT NULL DEFAULT '',
             status VARCHAR(255) NOT NULL DEFAULT '',
             status_pekerjaan VARCHAR(255) NOT NULL DEFAULT '',
+            pekerjaan VARCHAR(255) NOT NULL DEFAULT '',
+            pendapatan_semasa VARCHAR(255) NOT NULL DEFAULT '',
+            lokasi_kerja VARCHAR(255) NOT NULL DEFAULT '',
+            status_bayar_zakat_dalam_kawasan_wilayah VARCHAR(255) NOT NULL DEFAULT '',
             catatan TEXT NULL,
             pic VARCHAR(160) NOT NULL DEFAULT '',
             deleted_at DATETIME NULL,
@@ -1288,6 +1320,21 @@ function ensureActiveRecordSchema(PDO $pdo): void
             'SELECT id, dataset_type, unit_incharge, filepath FROM datasets ORDER BY id'
         )->fetchAll();
         $migration = $pdo->prepare('SELECT 1 FROM active_record_migrations WHERE migration_key = ?');
+        $recipientFieldsMigrationKey = 'recipient_additional_fields_v1';
+        $migration->execute([$recipientFieldsMigrationKey]);
+        if (!$migration->fetchColumn()) {
+            $recipientColumns = $pdo->query('SHOW COLUMNS FROM recipient_records')->fetchAll(PDO::FETCH_COLUMN);
+            foreach ([
+                'pekerjaan' => "VARCHAR(255) NOT NULL DEFAULT ''",
+                'pendapatan_semasa' => "VARCHAR(255) NOT NULL DEFAULT ''",
+                'lokasi_kerja' => "VARCHAR(255) NOT NULL DEFAULT ''",
+                'status_bayar_zakat_dalam_kawasan_wilayah' => "VARCHAR(255) NOT NULL DEFAULT ''",
+            ] as $column => $definition) {
+                if (!in_array($column, $recipientColumns, true)) {
+                    $pdo->exec('ALTER TABLE recipient_records ADD COLUMN `' . $column . '` ' . $definition);
+                }
+            }
+        }
         $migrationKey = 'active_records_from_dataset_csv_v1';
         $migration->execute([$migrationKey]);
         if (!$migration->fetchColumn()) {
@@ -1334,6 +1381,48 @@ function ensureActiveRecordSchema(PDO $pdo): void
                 }
                 $recordMigration = $pdo->prepare('INSERT INTO active_record_migrations (migration_key) VALUES (?)');
                 $recordMigration->execute([$ulkDetailsMigrationKey]);
+                $pdo->commit();
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $error;
+            }
+        }
+
+        $migration->execute([$recipientFieldsMigrationKey]);
+        if (!$migration->fetchColumn()) {
+            $pdo->beginTransaction();
+            try {
+                $updateRecipientFields = $pdo->prepare(
+                    'UPDATE recipient_records SET pekerjaan = ?, pendapatan_semasa = ?, lokasi_kerja = ?, status_bayar_zakat_dalam_kawasan_wilayah = ? WHERE dataset_id = ? AND source_row_index = ?'
+                );
+                foreach ($datasets as $dataset) {
+                    if (strtolower((string)$dataset['dataset_type']) !== 'penerima') {
+                        continue;
+                    }
+                    if (!is_file($dataset['filepath'])) {
+                        throw new RuntimeException('Cannot migrate recipient fields because a dataset archive is missing.');
+                    }
+                    $rows = csvRowsFromFile($dataset['filepath']);
+                    if (count($rows) < 2) {
+                        continue;
+                    }
+                    $headers = normalizedHeaders($rows[0]);
+                    foreach (array_slice($rows, 1, null, true) as $rowIndex => $row) {
+                        $recipientFields = recipientCsvFieldValues($row, $headers);
+                        $updateRecipientFields->execute([
+                            $recipientFields['pekerjaan'],
+                            $recipientFields['pendapatan_semasa'],
+                            $recipientFields['lokasi_kerja'],
+                            $recipientFields['status_bayar_zakat_dalam_kawasan_wilayah'],
+                            (int)$dataset['id'],
+                            (int)$rowIndex,
+                        ]);
+                    }
+                }
+                $recordMigration = $pdo->prepare('INSERT INTO active_record_migrations (migration_key) VALUES (?)');
+                $recordMigration->execute([$recipientFieldsMigrationKey]);
                 $pdo->commit();
             } catch (Throwable $error) {
                 if ($pdo->inTransaction()) {
@@ -1393,7 +1482,7 @@ function ensureRecipientEmploymentStatusColumn(array $rows): array
     $width = max(array_map('count', $rows));
     foreach ($rows as $rowIndex => &$row) {
         $row = array_pad($row, $width, '');
-        array_splice($row, $insertIndex, 0, [$rowIndex === 0 ? 'PEKERJAAN' : '']);
+        array_splice($row, $insertIndex, 0, [$rowIndex === 0 ? 'STATUS PEKERJAAN' : '']);
     }
     unset($row);
     return normalizeRows($rows);
@@ -1579,8 +1668,11 @@ function editMappedRecord(PDO $pdo, array $payload, string $username, bool $part
             'telefon' => 'telefon',
             'email' => 'email',
             'status' => 'status',
-            'pekerjaan' => 'status_pekerjaan',
+            'pekerjaan' => 'pekerjaan',
             'statuspekerjaan' => 'status_pekerjaan',
+            'pendapatansemasa' => 'pendapatan_semasa',
+            'lokasikerja' => 'lokasi_kerja',
+            'statusbayarzakatdalamkawasanwilayah' => 'status_bayar_zakat_dalam_kawasan_wilayah',
             'catatan' => 'catatan',
             'pic' => 'pic',
         ];
@@ -1597,7 +1689,11 @@ function editMappedRecord(PDO $pdo, array $payload, string $username, bool $part
         'status' => 'STATUS',
         'catatan' => 'CATATAN',
         'program' => 'PROGRAM',
-        'status_pekerjaan' => 'PEKERJAAN',
+        'status_pekerjaan' => 'STATUS PEKERJAAN',
+        'pekerjaan' => 'PEKERJAAN',
+        'pendapatan_semasa' => 'PENDAPATAN SEMASA',
+        'lokasi_kerja' => 'LOKASI KERJA',
+        'status_bayar_zakat_dalam_kawasan_wilayah' => 'STATUS BAYAR ZAKAT (DALAM KAWASAN WILAYAH)',
         'pic' => 'PIC',
     ];
     $normalizedChanges = [];
@@ -1873,13 +1969,20 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         || ($method === 'POST' && $path === '/api/datasets')
         || ($method === 'PUT' && (preg_match('#^/api/datasets/\d+$#', $path) === 1 || preg_match('#^/api/upload/datasets/\d+/metadata$#', $path) === 1))
         || ($method === 'DELETE' && ($path === '/api/datasets' || preg_match('#^/api/(?:datasets|upload/datasets)/\d+$#', $path) === 1));
+    $user = null;
+    if ($path === '/api/peserta-program' && $method === 'GET') {
+        $user = requireApiUser($pdo);
+        session_write_close();
+    }
     if ($activeRecordApi) {
         ensureActiveRecordSchema($pdo);
     }
     $payload = requestData();
     $query = $_GET;
     $username = (string)($_SESSION['username'] ?? 'Unknown');
-    $user = currentUser($pdo);
+    if ($user === null) {
+        $user = currentUser($pdo);
+    }
 
     if ($path === '/api/admin/diagnostics/active-record-errors' && $method === 'GET') {
         requireUserManagementAccess($pdo);
@@ -2573,7 +2676,6 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         jsonResponse($summary);
     }
     if ($path === '/api/peserta-program' && $method === 'GET') {
-        $user = requireApiUser($pdo);
         if (!canAccessUserPage($user, 'participants') && !canAccessUserPage($user, 'dashboard')) {
             jsonResponse(['success' => false, 'error' => 'You do not have permission to view participant records.'], 403);
         }
@@ -2662,7 +2764,6 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 'recordId' => (int)$row['id'],
                 'datasetId' => (int)$row['dataset_id'],
                 'rowIndex' => $row['source_row_index'] === null ? null : (int)$row['source_row_index'],
-                'sourceFile' => $row['filename'],
             ];
             $program = trim((string)$row['program']);
             if ($program !== '') {
@@ -2831,6 +2932,10 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 'email' => trim((string)$row['email']),
                 'status' => trim((string)$row['status']),
                 'statusPekerjaan' => trim((string)$row['status_pekerjaan']),
+                'pekerjaan' => trim((string)$row['pekerjaan']),
+                'pendapatanSemasa' => trim((string)$row['pendapatan_semasa']),
+                'lokasiKerja' => trim((string)$row['lokasi_kerja']),
+                'statusBayarZakatDalamKawasanWilayah' => trim((string)$row['status_bayar_zakat_dalam_kawasan_wilayah']),
                 'catatan' => trim((string)$row['catatan']),
                 'pic' => trim((string)$row['pic']),
                 'sourceFile' => $row['filename'],
@@ -3041,12 +3146,16 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                     trim((string)($changes['telefon'] ?? '')),
                     trim((string)($changes['email'] ?? '')),
                     trim((string)($changes['status'] ?? '')),
-                    trim((string)($changes['statusPekerjaan'] ?? $changes['pekerjaan'] ?? '')),
+                    trim((string)($changes['statusPekerjaan'] ?? $changes['status_pekerjaan'] ?? '')),
+                    trim((string)($changes['pekerjaan'] ?? '')),
+                    trim((string)($changes['pendapatanSemasa'] ?? '')),
+                    trim((string)($changes['lokasiKerja'] ?? '')),
+                    trim((string)($changes['statusBayarZakatDalamKawasanWilayah'] ?? '')),
                     trim((string)($changes['catatan'] ?? '')),
                     trim((string)($changes['pic'] ?? '')),
                 ];
                 $insert = $pdo->prepare(
-                    'INSERT INTO recipient_records (dataset_id, source_row_index, nama, kad_pengenalan, telefon, email, status, status_pekerjaan, catatan, pic) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO recipient_records (dataset_id, source_row_index, nama, kad_pengenalan, telefon, email, status, status_pekerjaan, pekerjaan, pendapatan_semasa, lokasi_kerja, status_bayar_zakat_dalam_kawasan_wilayah, catatan, pic) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 );
             }
 
@@ -3062,7 +3171,20 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 }
                 $columnNames = $participant
                     ? ['NAMA', 'KAD PENGENALAN', 'KATEGORI', 'ASNAF', 'JENIS BANTUAN', 'TELEFON', 'PENDAPATAN AWAL/SEBELUM', 'PENDAPATAN SEMASA/SELEPAS', 'STATUS', 'CATATAN', 'PROGRAM', 'UNIT', 'PIC']
-                    : ['NAMA', 'KAD PENGENALAN', 'TELEFON', 'EMAIL', 'STATUS', 'PEKERJAAN', 'CATATAN', 'PIC'];
+                    : [
+                        'NAMA',
+                        'KAD PENGENALAN',
+                        'TELEFON',
+                        'EMAIL',
+                        'STATUS',
+                        'STATUS PEKERJAAN',
+                        'PEKERJAAN',
+                        'PENDAPATAN SEMASA',
+                        'LOKASI KERJA',
+                        'STATUS BAYAR ZAKAT (DALAM KAWASAN WILAYAH)',
+                        'CATATAN',
+                        'PIC',
+                    ];
                 foreach ($columnNames as $index => $columnName) {
                     $value = (string)$values[$index];
                     if ($value === '') {
@@ -3273,6 +3395,9 @@ if ($basePath !== '' && ($path === $basePath || str_starts_with($path, $basePath
     $path = substr($path, strlen($basePath)) ?: '/';
 }
 $path = rtrim($path, '/') ?: '/';
+$isRecipientListFragment = $path === '/penerima-bantuan'
+    && ($_GET['recipient-fragment'] ?? '') === '1'
+    && ($_SERVER['HTTP_X_APP_FRAGMENT'] ?? '') === 'true';
 
 if (preg_match('#^(/bpa/.+)\.php$#i', $path, $extensionPath)
     && in_array($method, ['GET', 'HEAD'], true)) {
@@ -7417,11 +7542,17 @@ CSS;
 }
 
 if (
-    in_array($path, ['/penerima-bantuan', '/peserta-program'], true)
+    $path === '/penerima-peserta'
     && in_array($method, ['GET', 'HEAD'], true)
     && ($_SERVER['HTTP_X_APP_FRAGMENT'] ?? '') !== 'true'
 ) {
-    header('Location: ' . $basePath . '/penerima-peserta', true, 302);
+    $queryString = (string)($_SERVER['QUERY_STRING'] ?? '');
+    header(
+        'Location: ' . $basePath . '/penerima-bantuan'
+            . ($queryString !== '' ? '?' . $queryString : ''),
+        true,
+        302
+    );
     exit;
 }
 
@@ -7433,7 +7564,7 @@ $pages = [
     '/set-data' => 'dataset.html',
     '/penerima-peserta' => 'penerima-peserta.html',
     '/peserta-program' => 'peserta-program.html',
-    '/penerima-bantuan' => 'penerima-bantuan.html',
+    '/penerima-bantuan' => $isRecipientListFragment ? 'penerima-bantuan.html' : 'penerima-peserta.html',
     '/aktiviti-pengguna' => 'user.html',
     '/pengurusan-pengguna' => 'manage-users.html',
     '/akaun-pengguna' => 'account.html',
@@ -7460,7 +7591,11 @@ if ($path !== '/log-masuk' && $path !== '/cipta-akaun' && $path !== '/sidebar' &
     header('Location: ' . $basePath . '/log-masuk');
     exit;
 }
-if ($user && ($requiredPage = requiredPageForPath($path)) !== null && !canAccessUserPage($user, $requiredPage)) {
+$requiredPage = requiredPageForPath($path);
+if ($isRecipientListFragment) {
+    $requiredPage = 'recipients';
+}
+if ($user && $requiredPage !== null && !canAccessUserPage($user, $requiredPage)) {
     denyPageAccessOrRedirect(
         $basePath,
         $path,

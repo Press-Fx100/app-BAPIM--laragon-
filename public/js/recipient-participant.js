@@ -1,7 +1,7 @@
 (() => {
     const views = {
         recipients: {
-            path: "/penerima-bantuan",
+            path: "/penerima-bantuan?recipient-fragment=1",
             panelId: "recipientParticipantRecipients",
             label: "penerima",
             title: "Penerima Bantuan",
@@ -12,18 +12,6 @@
             exportButtonId: "recipientExportButton",
             uploadButtonId: "recipientUploadButton"
         },
-        participants: {
-            path: "/peserta-program",
-            panelId: "recipientParticipantParticipants",
-            label: "peserta",
-            title: "Peserta Program",
-            titleDescription: "Senarai peserta dan program yang disertai.",
-            heading: "Carian Peserta Program",
-            description: "Cari rekod peserta dan tapis mengikut program.",
-            addButtonId: "participantAddButton",
-            exportButtonId: "participantExportButton",
-            uploadButtonId: "participantUploadButton"
-        },
         usahawan10k: {
             panelId: "recipientParticipantUsahawan10k",
             label: "Usahawan 10K",
@@ -33,6 +21,8 @@
     };
     const titleActionsByView = {};
     const entranceTimers = new WeakMap();
+    let usahawan10kLoadPromise = null;
+    let pendingUsahawanSelection = 0;
     const usahawan10kPageSize = 100;
     const usahawan10kColumnWidths = [45, ...Array(8).fill(160), 52.5];
     const usahawan10kColumns = [
@@ -170,23 +160,6 @@
         ));
     }
 
-    function preloadViewAfterPageReady(key) {
-        const preload = () => window.requestAnimationFrame(() => {
-            void loadView(key);
-        });
-        if (!document.body.classList.contains("app-page-loading")) {
-            preload();
-            return;
-        }
-
-        const observer = new MutationObserver(() => {
-            if (document.body.classList.contains("app-page-loading")) return;
-            observer.disconnect();
-            preload();
-        });
-        observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
-    }
-
     function styleTitleAction(button, label, icon, variant, text) {
         button.className = `recipient-participant-title-action recipient-participant-title-action--${variant}`;
         button.title = label;
@@ -266,7 +239,7 @@
             }
         } catch (error) {
             delete panel.dataset.loading;
-            console.error("Combined recipient/participant page load error:", error);
+            console.error("Recipient/Usahawan 10K page load error:", error);
             const message = panel.querySelector("[data-view-status]");
             if (message) {
                 message.textContent = `Gagal memuatkan senarai ${view.label}. Pilih kad ini untuk cuba semula.`;
@@ -277,7 +250,9 @@
 
     async function loadUsahawan10k() {
         const panel = document.getElementById(views.usahawan10k.panelId);
-        if (!panel || panel.dataset.loaded === "true" || panel.dataset.loading === "true") return;
+        if (!panel) return false;
+        if (panel.dataset.loaded === "true") return true;
+        if (panel.dataset.loading === "true") return false;
 
         panel.dataset.loading = "true";
         usahawan10kPage = 1;
@@ -303,9 +278,10 @@
 
         try {
             const actionContainer = panel.querySelector(".usahawan10k-title-actions");
-            const addButton = actionContainer?.querySelector("#usahawan10kAddButton");
-            const exportButton = actionContainer?.querySelector("#usahawan10kExportButton");
-            const uploadButton = actionContainer?.querySelector("#usahawan10kUploadButton");
+            const existingActions = titleActionsByView.usahawan10k || [];
+            const addButton = existingActions[0] || actionContainer?.querySelector("#usahawan10kAddButton");
+            const exportButton = existingActions[1] || actionContainer?.querySelector("#usahawan10kExportButton");
+            const uploadButton = existingActions[2] || actionContainer?.querySelector("#usahawan10kUploadButton");
             if (!addButton || !exportButton || !uploadButton) {
                 throw new Error("Tindakan halaman Usahawan 10K tidak ditemui.");
             }
@@ -313,29 +289,37 @@
             styleTitleAction(exportButton, "Muat turun Excel", "bi-file-earmark-spreadsheet", "excel", "Excel");
             styleTitleAction(uploadButton, "Muat Naik & Set Data", "bi-cloud-arrow-up", "upload", "Muat Naik");
             titleActionsByView.usahawan10k = [addButton, exportButton, uploadButton];
-            actionContainer.remove();
-            showTitleActions("usahawan10k");
 
             await refreshUsahawan10kRecords();
             await loadUsahawan10kDatasets();
-            panel.dataset.loaded = "true";
-            delete panel.dataset.loading;
             if (loading) loading.hidden = true;
             buildUsahawan10kColumnMenu();
             buildUsahawan10kFilterMenu();
             applyUsahawan10kFilters();
-            if (isViewSelected("usahawan10k")) activateUsahawan10kUnsavedHooks();
-            const root = document.querySelector(".recipient-participant-shell");
-            if (isViewSelected("usahawan10k") && root?.dataset.transitionTo === "usahawan10k") {
-                animateViewTransition("usahawan10k");
-                delete root.dataset.transitionTo;
+            panel.dataset.loaded = "true";
+            delete panel.dataset.loading;
+            if (isViewSelected("usahawan10k")) {
+                actionContainer?.remove();
+                showTitleActions("usahawan10k");
+                activateUsahawan10kUnsavedHooks();
             }
+            return true;
         } catch (loadError) {
             delete panel.dataset.loading;
             console.error("Usahawan 10K page load error:", loadError);
             if (loading) loading.hidden = true;
             if (error) error.hidden = false;
+            return false;
         }
+    }
+
+    function ensureUsahawan10kLoaded() {
+        if (!usahawan10kLoadPromise) {
+            usahawan10kLoadPromise = loadUsahawan10k().finally(() => {
+                usahawan10kLoadPromise = null;
+            });
+        }
+        return usahawan10kLoadPromise;
     }
 
     async function refreshUsahawan10kRecords() {
@@ -1412,7 +1396,7 @@
         const pathname = typeof window.appPathname === "function"
             ? window.appPathname(window.location.pathname)
             : window.location.pathname;
-        if (!root || pathname !== "/penerima-peserta") {
+        if (!root || (pathname !== "/penerima-peserta" && pathname !== "/penerima-bantuan")) {
             const filterDialog = document.getElementById("usahawan10kFilterDialog");
             if (filterDialog?.open) filterDialog.close();
             if (filterDialog?.parentElement === document.body) filterDialog.remove();
@@ -1427,14 +1411,37 @@
             !window.appCurrentUser ||
             typeof window.canAccessAppPage !== "function" ||
             window.canAccessAppPage(key);
-        const selectView = key => {
+        const selectView = (key, skipUsahawanLoad = false) => {
             if (!views[key] || !canAccessView(key)) return;
+            const panel = document.getElementById(views[key].panelId);
+            if (
+                key === "usahawan10k" &&
+                !skipUsahawanLoad &&
+                panel?.dataset.loaded !== "true"
+            ) {
+                const requestId = ++pendingUsahawanSelection;
+                return ensureUsahawan10kLoaded().then(loaded => {
+                    if (requestId !== pendingUsahawanSelection) return;
+                    pendingUsahawanSelection = 0;
+                    if (loaded) {
+                        if (isViewSelected(key)) {
+                            animateViewTransition(key);
+                            const root = document.querySelector(".recipient-participant-shell");
+                            if (root?.dataset.transitionTo === key) delete root.dataset.transitionTo;
+                        } else {
+                            selectView(key);
+                        }
+                    } else {
+                        selectView(key, true);
+                    }
+                });
+            }
+            if (key !== "usahawan10k") pendingUsahawanSelection = 0;
             initialViewResolved = true;
             const previousKey = buttons.find(button => button.getAttribute("aria-pressed") === "true")
                 ?.dataset.recipientParticipantView;
             const switched = previousKey !== key;
-            const panel = document.getElementById(views[key].panelId);
-            const shouldAnimate = switched;
+            const shouldAnimate = switched && !document.body.classList.contains("app-page-loading");
 
             buttons.forEach(button => {
                 const selected = button.dataset.recipientParticipantView === key;
@@ -1442,12 +1449,19 @@
                 document.getElementById(views[button.dataset.recipientParticipantView].panelId).hidden = !selected;
             });
             updateTitle(key);
-            showTitleActions(key);
-            if (key === "usahawan10k") activateUsahawan10kUnsavedHooks();
-            else deactivateUsahawan10kUnsavedHooks();
+            if (key === "usahawan10k") {
+                if (!skipUsahawanLoad) {
+                    showTitleActions(key);
+                    panel?.querySelector(".usahawan10k-title-actions")?.remove();
+                }
+                activateUsahawan10kUnsavedHooks();
+            } else {
+                showTitleActions(key);
+                deactivateUsahawan10kUnsavedHooks();
+            }
             const root = document.querySelector(".recipient-participant-shell");
             if (shouldAnimate) root.dataset.transitionTo = key;
-            const loading = loadView(key);
+            const loading = skipUsahawanLoad ? undefined : loadView(key);
             window.applyAppPermissions?.();
             if (shouldAnimate && panel?.dataset.loaded === "true") {
                 animateViewTransition(key);
@@ -1478,14 +1492,23 @@
                 : accessibleButtons[0]);
             const targetView = targetButton.dataset.recipientParticipantView;
             const panel = document.getElementById(views[targetView].panelId);
+            const usahawanLoadFailed = targetView === "usahawan10k" &&
+                !document.getElementById("usahawan10kError")?.hidden;
             if (
                 targetButton !== activeButton ||
-                (panel && panel.dataset.loaded !== "true" && panel.dataset.loading !== "true")
+                (
+                    panel &&
+                    panel.dataset.loaded !== "true" &&
+                    panel.dataset.loading !== "true" &&
+                    !usahawanLoadFailed
+                )
             ) {
-                selectView(targetView);
+                return selectView(targetView);
             }
         };
-        document.addEventListener("app:permissions-updated", applyViewPermissions);
+        document.addEventListener("app:permissions-updated", () => {
+            window.registerAppPageLoadTask?.(applyViewPermissions());
+        });
 
         buttons.forEach(button => {
             button.addEventListener("click", () => {
@@ -1597,12 +1620,7 @@
             renderUsahawan10kTable();
         });
         if (!window.appCurrentUser) return;
-        applyViewPermissions();
-        const selectedView = buttons.find(button =>
-            button.getAttribute("aria-pressed") === "true"
-        )?.dataset.recipientParticipantView;
-        const preloadView = selectedView === "participants" ? "recipients" : "participants";
-        if (canAccessView(preloadView)) preloadViewAfterPageReady(preloadView);
+        return applyViewPermissions();
     }
 
     function registerInitialization() {
