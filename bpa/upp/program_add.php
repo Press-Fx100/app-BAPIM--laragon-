@@ -133,6 +133,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ':status' => $status,
                 ':catatan' => ($catatan === '' ? null : $catatan),
             ]);
+            $programId = (int)$pdo->lastInsertId();
             record_bapim_action($pdo, 'program_add', 'Program UPP', $nama_program, null, [
                 'unit' => 'UPP',
                 'program' => $nama_program,
@@ -141,7 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest') {
                 header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['success' => true, 'message' => 'Program berjaya ditambah.', 'programId' => (int)$pdo->lastInsertId()]);
+                echo json_encode(['success' => true, 'message' => 'Program berjaya ditambah.', 'programId' => $programId]);
                 exit;
             }
 

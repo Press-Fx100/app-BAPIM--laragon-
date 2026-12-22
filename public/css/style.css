@@ -8775,6 +8775,17 @@ select:focus-visible {
     margin-bottom: 20px;
 }
 
+.participant-unit-selector {
+    gap: clamp(6px, 1vw, 12px);
+    margin: 0 -8px 16px;
+    overflow-x: auto;
+    padding: 8px;
+}
+
+.participant-unit-selector .bpa-dashboard-card {
+    flex: 1 0 145px;
+}
+
 .participant-page .dataset-page-header > div:first-child {
     min-width: 0;
 }

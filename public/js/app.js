@@ -5778,7 +5778,7 @@ async function openBpaAddModal(url, trigger) {
         dialog,
         url: target.href,
         trigger,
-        returnUrl: isProgramModal || ["/bpa/admin/bajet_add", "/bpa/admin/bajet_edit", "/bpa/admin/sku_add", "/bpa/admin/sku_edit", "/bpa/admin/agensi_add", "/bpa/admin/agensi_edit"].includes(targetPathname)
+        returnUrl: isProgramModal || isUnitProgramModal || ["/bpa/admin/bajet_add", "/bpa/admin/bajet_edit", "/bpa/admin/sku_add", "/bpa/admin/sku_edit", "/bpa/admin/agensi_add", "/bpa/admin/agensi_edit"].includes(targetPathname)
             ? window.location.href
             : null,
         previousStyles: [...document.querySelectorAll("style[data-bpa-page-style]")]

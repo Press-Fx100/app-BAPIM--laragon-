@@ -163,7 +163,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             if (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest') {
                 header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['success' => true, 'message' => 'Program berjaya ditambah.', 'programId' => (int)$pdo->lastInsertId()]);
+                echo json_encode(['success' => true, 'message' => 'Program berjaya ditambah.', 'programId' => $program_id]);
                 exit;
             }
 

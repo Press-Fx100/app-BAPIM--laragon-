@@ -74,6 +74,13 @@
         { key: "ulkPendapatanTerkiniGajiTerkini", label: "Gaji Terkini", span: 3 },
         { key: "ulkSstBelajarIkutBulanTahun", label: "Bulan/Tahun Kerja", span: 3 }
     ];
+    const participantUnitLabels = {
+        UPP: ["UNIT PENTADBIRAN DAN PEMANTAUAN", "UNIT PENTADBIRAN DAN PERMANTAUAN"],
+        UPU: ["UNIT PEMBANGUNAN USAHAWAN", "USAHAWAN"],
+        ULK: ["UNIT LATIHAN DAN KERJAYA", "LATIHAN KERJAYA"],
+        UAK: ["UNIT AKADEMIK DAN KEROHANIAN", "AGAMA ISLAM"],
+        UPA: ["UNIT PENGURUSAN AGRO", "AGROTANI"]
+    };
     let columns = [...baseColumns];
     const defaultVisibleColumns = () => columns.map(([key]) =>
         !["incomeBefore", "incomeAfter", "unit", "sourceFile"].includes(key)
@@ -82,6 +89,8 @@
     const $ = id => document.getElementById(id);
     let rows = [];
     let filteredRows = [];
+    let selectedParticipantUnit = "BPA";
+    let participantUnitSelectedByUser = false;
     const searchableTextByRow = new WeakMap();
     const rowIndexByRow = new WeakMap();
     let visibleColumns = defaultVisibleColumns();
@@ -118,9 +127,22 @@
             ? `source:${sourceKeys.join(",")}`
             : `identity:${row.kadPengenalan}`;
     };
-    const cellValue = (row, key) => key === "programs"
-        ? (row.programs || []).join(", ")
-        : row[key] ?? "";
+    const cellValue = (row, key) => {
+        if (key === "programs") return (row.programs || []).join(", ");
+        if (selectedParticipantUnit !== "BPA" && key === "unit") {
+            return participantGroupsForUnit(row, selectedParticipantUnit)
+                .map(group => String(group.unit ?? "").trim())
+                .filter(Boolean)
+                .join(", ");
+        }
+        if (selectedParticipantUnit !== "BPA" && key === "jumlahProgram") {
+            return normalizeProgramList(
+                participantGroupsForUnit(row, selectedParticipantUnit)
+                    .flatMap(group => group.programs || [])
+            ).length;
+        }
+        return row[key] ?? "";
+    };
     const editable = key => [
         "nama", "kadPengenalan", "ketegori", "asnaf", "jenisBantuan",
         "telefon", "incomeBefore",
@@ -166,7 +188,13 @@
         rows = [];
         filteredRows = [];
         columns = [...baseColumns];
-        isUlkUser = String(window.appCurrentUser?.unit ?? "").toUpperCase() === "ULK";
+        const userUnit = String(window.appCurrentUser?.unit ?? "").toUpperCase();
+        isUlkUser = userUnit === "ULK";
+        selectedParticipantUnit = $("participantUnitSelector")
+            .querySelector(`[data-participant-unit="${userUnit}"]`)
+            ? userUnit
+            : "BPA";
+        updateParticipantUnitSelection();
         visibleColumns = defaultVisibleColumns();
         columnWidths = [45, ...columns.map(() => 160), 84];
         currentPage = 1;
@@ -274,6 +302,17 @@
             closeAddForm();
         });
         $("participantConfirmAdd").addEventListener("click", addRecord);
+        $("participantUnitSelector").addEventListener("click", event => {
+            const button = event.target instanceof Element
+                ? event.target.closest("[data-participant-unit]")
+                : null;
+            if (!button) return;
+            selectedParticipantUnit = button.dataset.participantUnit;
+            participantUnitSelectedByUser = true;
+            updateParticipantUnitSelection();
+            currentPage = 1;
+            applyFilters();
+        });
         $("participantColumnButton").addEventListener("click", event => toggleMenu(event, "participantColumnMenu", "participantFilterMenu"));
         $("participantFilterButton").addEventListener("click", openFilterDialog);
         $("participantCloseFilters").addEventListener("click", closeFilterDialog);
@@ -378,6 +417,14 @@
             if (!response.ok) throw new Error("Gagal memuatkan peserta.");
             const result = await response.json();
             isUlkUser = result.isUlkUser === true;
+            if (!participantUnitSelectedByUser) {
+                const userUnit = String(window.appCurrentUser?.unit ?? "").toUpperCase();
+                selectedParticipantUnit = $("participantUnitSelector")
+                    .querySelector(`[data-participant-unit="${userUnit}"]`)
+                    ? userUnit
+                    : isUlkUser ? "ULK" : "BPA";
+                updateParticipantUnitSelection();
+            }
             columns = isUlkUser
                 ? [...baseColumns, ...ulkColumns]
                 : [...baseColumns];
@@ -631,6 +678,7 @@
     function applyFilters() {
         const query = ($("participantSearch").value || "").trim().toLowerCase();
         filteredRows = rows.filter(row => {
+            if (!participantMatchesUnit(row, selectedParticipantUnit)) return false;
             if (query && !participantSearchText(row).includes(query)) return false;
             return Object.entries(filters).every(([key, value]) => {
                 if (!value) return true;
@@ -651,6 +699,37 @@
         }
         currentPage = Math.min(currentPage, Math.max(1, Math.ceil(filteredRows.length / pageSize)));
         render();
+    }
+
+    function updateParticipantUnitSelection() {
+        $("participantUnitSelector").querySelectorAll("[data-participant-unit]").forEach(card => {
+            card.setAttribute(
+                "aria-pressed",
+                String(card.dataset.participantUnit === selectedParticipantUnit)
+            );
+        });
+    }
+
+    function participantGroupsForUnit(row, unit) {
+        const groups = Array.isArray(row.programGroups) && row.programGroups.length
+            ? row.programGroups
+            : String(row.unit ?? "")
+                .split(",")
+                .map(value => value.trim())
+                .filter(Boolean)
+                .map(value => ({ unit: value, programs: row.programs || [] }));
+        if (unit === "BPA") return groups;
+        return groups.filter(group => participantUnitValueMatches(group.unit, unit));
+    }
+
+    function participantUnitValueMatches(value, unit) {
+        const normalized = String(value ?? "").trim().toUpperCase();
+        return normalized === unit
+            || (participantUnitLabels[unit] || []).some(label => normalized === label);
+    }
+
+    function participantMatchesUnit(row, unit) {
+        return unit === "BPA" || participantGroupsForUnit(row, unit).length > 0;
     }
 
     function participantSearchText(row) {
@@ -675,7 +754,9 @@
         $("participantEmpty").style.display = rows.length ? "none" : "block";
         $("participantNoResults").style.display = rows.length && !filteredRows.length ? "block" : "none";
         $("participantTableWrapper").style.display = filteredRows.length ? "block" : "none";
-        $("participantRecordCount").textContent = `${filteredRows.length.toLocaleString()} rekod`;
+        const unitLabel = selectedParticipantUnit === "BPA" ? "Semua unit" : selectedParticipantUnit;
+        $("participantRecordCount").textContent =
+            `${filteredRows.length.toLocaleString()} rekod · ${unitLabel}`;
         const head = table.tHead;
         head.innerHTML = "";
         const headerRow = head.insertRow();
