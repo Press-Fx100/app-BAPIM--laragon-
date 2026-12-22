@@ -342,8 +342,16 @@ function getProgramReport(
  */
 function getProgramReportSummary(array $rows): array
 {
+    $programNames = [];
+    foreach ($rows as $row) {
+        $name = trim((string)($row['nama_program'] ?? ''));
+        if ($name !== '') {
+            $programNames[mb_strtolower($name, 'UTF-8')] = true;
+        }
+    }
+
     $summary = [
-        'jumlah_program' => count($rows),
+        'jumlah_program' => count($programNames),
         'jumlah_peserta' => 0,
         'jumlah_peruntukan' => 0.00,
         'jumlah_perbelanjaan' => 0.00,

@@ -418,6 +418,25 @@ function canAccessUserPage(array $user, string $page): bool
     return (bool)($permissions[$page]['access'] ?? false);
 }
 
+function dashboardRecordUnitScope(array $user, string $recordPage): ?array
+{
+    if (
+        canAccessUserPage($user, $recordPage)
+        || canAccessUserPage($user, 'dashboard')
+        || canAccessUserPage($user, 'bpaDashboardBPA')
+    ) {
+        return null;
+    }
+
+    $units = [];
+    foreach (['UPP', 'UAK', 'UPU', 'UPA', 'ULK'] as $unit) {
+        if (canAccessUserPage($user, 'bpaDashboard' . $unit)) {
+            $units[] = $unit;
+        }
+    }
+    return $units;
+}
+
 function defaultUserLandingPath(array $user): ?string
 {
     $unitOrder = ['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'];
@@ -2712,7 +2731,8 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         jsonResponse($summary);
     }
     if ($path === '/api/peserta-program' && $method === 'GET') {
-        if (!canAccessUserPage($user, 'participants') && !canAccessUserPage($user, 'dashboard')) {
+        $dashboardUnitScope = dashboardRecordUnitScope($user, 'participants');
+        if ($dashboardUnitScope === []) {
             jsonResponse(['success' => false, 'error' => 'You do not have permission to view participant records.'], 403);
         }
         $isUlkUser = strtoupper(trim((string)($user['unit'] ?? ''))) === 'ULK';
@@ -2722,12 +2742,22 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             $ulkSelect .= ', ulk.`' . $column . '` AS `' . $apiKey . '`';
         }
         $participants = [];
-        $rows = $pdo->query(
+        $unitScopeSql = '';
+        $queryParameters = [];
+        if ($dashboardUnitScope !== null) {
+            $placeholders = implode(',', array_fill(0, count($dashboardUnitScope), '?'));
+            $unitScopeSql = ' AND COALESCE(NULLIF(UPPER(TRIM(dataset.unit_incharge)), \'\'), UPPER(TRIM(record.unit))) IN (' . $placeholders . ')';
+            $queryParameters = $dashboardUnitScope;
+        }
+        $statement = $pdo->prepare(
             'SELECT record.*, dataset.filename, dataset.unit_incharge' . $ulkSelect .
             ' FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id' .
             ($isUlkUser ? ' LEFT JOIN participant_ulk_detail AS ulk ON ulk.participant_record_id = record.id' : '') .
-            ' WHERE record.deleted_at IS NULL ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC'
-        )->fetchAll();
+            ' WHERE record.deleted_at IS NULL' . $unitScopeSql .
+            ' ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC'
+        );
+        $statement->execute($queryParameters);
+        $rows = $statement->fetchAll();
         foreach ($rows as $row) {
             $identity = trim((string)$row['kad_pengenalan']);
             if ($identity === '') {
@@ -2951,13 +2981,25 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
     }
     if ($path === '/api/penerima-bantuan' && $method === 'GET') {
         $user = requireApiUser($pdo);
-        if (!canAccessUserPage($user, 'recipients') && !canAccessUserPage($user, 'dashboard')) {
+        $dashboardUnitScope = dashboardRecordUnitScope($user, 'recipients');
+        if ($dashboardUnitScope === []) {
             jsonResponse(['success' => false, 'error' => 'You do not have permission to view recipient records.'], 403);
         }
         $recipients = [];
-        $rows = $pdo->query(
-            'SELECT record.*, dataset.filename FROM recipient_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.deleted_at IS NULL ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC'
-        )->fetchAll();
+        $unitScopeSql = '';
+        $queryParameters = [];
+        if ($dashboardUnitScope !== null) {
+            $placeholders = implode(',', array_fill(0, count($dashboardUnitScope), '?'));
+            $unitScopeSql = ' AND UPPER(TRIM(dataset.unit_incharge)) IN (' . $placeholders . ')';
+            $queryParameters = $dashboardUnitScope;
+        }
+        $statement = $pdo->prepare(
+            'SELECT record.*, dataset.filename FROM recipient_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id WHERE record.deleted_at IS NULL' .
+            $unitScopeSql .
+            ' ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC'
+        );
+        $statement->execute($queryParameters);
+        $rows = $statement->fetchAll();
         foreach ($rows as $row) {
             $rowIndex = $row['source_row_index'] === null ? null : (int)$row['source_row_index'];
             $recipients[] = [

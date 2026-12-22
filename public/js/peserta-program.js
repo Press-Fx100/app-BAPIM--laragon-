@@ -26,13 +26,13 @@
         ["ulkNamaSyarikat", "NAMA SYARIKAT"],
         ["ulkJawatan", "JAWATAN"],
         ["ulkGajiDitawarkan", "GAJI DITAWARKAN"],
+        ["ulkStatusTerkini", "STATUS TERKINI (IKUT TUNTUTAN BAYARAN)"],
         ["ulkBatch", "BATCH"],
         ["ulkPandanganUndangUndang", "PANDANGAN UNDANG-UNDANG"],
         ["ulkTahunKemasukan", "TAHUN KEMASUKAN"],
         ["ulkTahap", "TAHAP"],
         ["ulkTahunTamat", "TAHUN TAMAT"],
         ["ulkStatusTamat", "STATUS TAMAT BELAJAR (IKUT TARIKH)"],
-        ["ulkStatusTerkini", "STATUS TERKINI (IKUT TUNTUTAN BAYARAN)"],
         ["ulkAlamat", "ALAMAT"],
         ["ulkLokasiWilayah", "LOKASI WILAYAH"],
         ["ulkPemantauanAkuJanji", "SST & AKU JANJI"],
@@ -74,6 +74,14 @@
         { key: "ulkPendapatanTerkiniGajiTerkini", label: "Gaji Terkini", span: 3 },
         { key: "ulkSstBelajarIkutBulanTahun", label: "Bulan/Tahun Kerja", span: 3 }
     ];
+    const suggestionColumns = new Set([
+        "ketegori",
+        "asnaf",
+        "status",
+        "ulkStatusTerkini",
+        "ulkTahap",
+        "ulkStatusTamat"
+    ]);
     const participantUnitLabels = {
         UPP: ["UNIT PENTADBIRAN DAN PEMANTAUAN", "UNIT PENTADBIRAN DAN PERMANTAUAN"],
         UPU: ["UNIT PEMBANGUNAN USAHAWAN", "USAHAWAN"],
@@ -143,6 +151,8 @@
         }
         return row[key] ?? "";
     };
+    const isCheckedValue = value =>
+        ["TRUE", "1", "YES", "YA"].includes(String(value ?? "").trim().toUpperCase());
     const editable = key => [
         "nama", "kadPengenalan", "ketegori", "asnaf", "jenisBantuan",
         "telefon", "incomeBefore",
@@ -244,6 +254,8 @@
             selectRange(Number(cell.dataset.rowIndex), Number(cell.dataset.columnIndex));
         });
         body.addEventListener("dblclick", event => {
+            if (event.target instanceof Element
+                && event.target.closest("[data-participant-checkbox]")) return;
             const cell = cellFromEvent(event);
             if (!cell) return;
             const columnIndex = Number(cell.dataset.columnIndex);
@@ -252,12 +264,37 @@
             if (row && key) startEditing(cell, row, key);
         });
         body.addEventListener("keydown", event => {
+            if (event.target instanceof Element
+                && event.target.closest("[data-participant-checkbox]")) return;
             const cell = cellFromEvent(event);
             if (!cell) return;
             const columnIndex = Number(cell.dataset.columnIndex);
             const row = rows[Number(cell.dataset.rowIndex)];
             const key = columns[columnIndex]?.[0];
             if (row && key) handleCellKey(event, cell, row, key, columnIndex);
+        });
+        body.addEventListener("change", async event => {
+            const checkbox = event.target instanceof HTMLInputElement
+                ? event.target.closest("[data-participant-checkbox]")
+                : null;
+            if (!checkbox) return;
+            const cell = checkbox.closest("td[data-row-index]");
+            const row = rows[Number(cell?.dataset.rowIndex)];
+            const key = checkbox.dataset.participantCheckbox;
+            if (!row || !key) return;
+            const oldValue = String(cellValue(row, key) ?? "");
+            const newValue = checkbox.checked ? "TRUE" : "FALSE";
+            try {
+                await persistChange(row, key, newValue, oldValue);
+                pushHistory({
+                    type: "changes",
+                    changes: [{ row, key, oldValue, newValue }]
+                });
+                render();
+            } catch (error) {
+                showError(error);
+                render();
+            }
         });
         body.addEventListener("click", event => {
             const button = event.target instanceof Element
@@ -310,6 +347,10 @@
             selectedParticipantUnit = button.dataset.participantUnit;
             participantUnitSelectedByUser = true;
             updateParticipantUnitSelection();
+            if (updateParticipantTableColumns()) {
+                buildColumnMenu();
+                filterMenuBuilt = false;
+            }
             currentPage = 1;
             applyFilters();
         });
@@ -425,9 +466,7 @@
                     : isUlkUser ? "ULK" : "BPA";
                 updateParticipantUnitSelection();
             }
-            columns = isUlkUser
-                ? [...baseColumns, ...ulkColumns]
-                : [...baseColumns];
+            updateParticipantTableColumns();
             syncAddUlkSection();
             visibleColumns = defaultVisibleColumns();
             columnWidths = [45, ...columns.map(() => 160), 84];
@@ -531,9 +570,7 @@
             input.className = "form-control participant-detail-input";
             input.dataset.participantUlkField = key;
             if (type === "checkbox") {
-                input.checked = ["TRUE", "1", "YES", "YA"].includes(
-                    String(row[key] ?? "").trim().toUpperCase()
-                );
+                input.checked = isCheckedValue(row[key]);
                 input.disabled = !canEdit;
             } else {
                 if (type === "date") input.type = "date";
@@ -710,6 +747,43 @@
         });
     }
 
+    function updateParticipantTableColumns() {
+        const nextColumns = isUlkUser && selectedParticipantUnit === "ULK"
+            ? [...baseColumns, ...ulkColumns]
+            : [...baseColumns];
+        if (nextColumns.length === columns.length
+            && nextColumns.every(([key], index) => key === columns[index][0])) {
+            return false;
+        }
+
+        const visibilityByKey = new Map(
+            columns.map(([key], index) => [key, visibleColumns[index]])
+        );
+        const widthsByKey = new Map(
+            columns.map(([key], index) => [key, columnWidths[index + 1]])
+        );
+        const sortKey = sortColumn >= 0 ? columns[sortColumn]?.[0] : null;
+        columns = nextColumns;
+        const defaults = defaultVisibleColumns();
+        visibleColumns = columns.map(([key], index) =>
+            visibilityByKey.get(key) ?? defaults[index]
+        );
+        columnWidths = [
+            columnWidths[0] || 45,
+            ...columns.map(([key]) => widthsByKey.get(key) || 160),
+            columnWidths[columnWidths.length - 1] || 84
+        ];
+        sortColumn = sortKey ? columns.findIndex(([key]) => key === sortKey) : -1;
+        if (sortColumn === -1) sortDirection = "asc";
+        selectedCell = null;
+        selectionAnchor = null;
+        selectionRange = null;
+        Object.keys(filters).forEach(key => {
+            if (!columns.some(([columnKey]) => columnKey === key)) delete filters[key];
+        });
+        return true;
+    }
+
     function participantGroupsForUnit(row, unit) {
         const groups = Array.isArray(row.programGroups) && row.programGroups.length
             ? row.programGroups
@@ -785,7 +859,17 @@
                 if (!visibleColumns[columnIndex]) return;
                 const td = document.createElement("td");
                 td.className = "excel-cell";
-                if (key === "jumlahProgram") {
+                if (key === "ulkPemantauanAkuJanji") {
+                    const checkbox = document.createElement("input");
+                    checkbox.type = "checkbox";
+                    checkbox.className = "participant-inline-checkbox";
+                    checkbox.checked = isCheckedValue(cellValue(row, key));
+                    checkbox.disabled = !editable(key);
+                    checkbox.dataset.participantCheckbox = key;
+                    checkbox.setAttribute("aria-label", "SST & Aku Janji");
+                    td.classList.add("participant-checkbox-cell");
+                    td.appendChild(checkbox);
+                } else if (key === "jumlahProgram") {
                     td.textContent = `${cellValue(row, key)} Program`;
                 } else {
                     td.textContent = cellValue(row, key);
@@ -1583,7 +1667,7 @@
         input.value = initialCharacter ?? editingCell.oldValue;
         cell.textContent = "";
         cell.appendChild(input);
-        const hasSuggestions = key === "ketegori" || key === "status";
+        const hasSuggestions = suggestionColumns.has(key);
         if (hasSuggestions) openFieldSuggestions(cell, row, input, key);
         input.focus();
         if (initialCharacter === null) input.select();

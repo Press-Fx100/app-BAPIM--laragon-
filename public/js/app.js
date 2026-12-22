@@ -5210,7 +5210,12 @@ function prepareBpaUnitProgramModal(dialog, mode) {
         { key: "implementation", title: "Pelaksanaan Program", icon: "bi-calendar2-week", fields: [] },
         { key: "participants", title: "Maklumat Peserta", icon: "bi-people", fields: [] },
         { key: "finance", title: "Maklumat Kewangan", icon: "bi-cash-stack", fields: [] },
-        { key: "status", title: "Status & Catatan", icon: "bi-clipboard-check", fields: [] },
+        {
+            key: "status",
+            title: "Catatan",
+            icon: "bi-chat-left-text",
+            fields: []
+        },
         { key: "additional", title: "Maklumat Tambahan", icon: "bi-info-circle", fields: [] }
     ];
     const sectionsByKey = new Map(formSections.map(section => [section.key, section]));
@@ -5221,7 +5226,8 @@ function prepareBpaUnitProgramModal(dialog, mode) {
             field.querySelector(".form-label, label")?.textContent?.trim() || ""
         );
         if (name === "tahun" || name === "namaprogram" || name === "nkjkb") return "program";
-        if (name === "status" || name === "catatan") return "status";
+        if (name === "status") return "program";
+        if (name === "catatan") return "status";
         if (
             name.includes("peruntukan")
             || name.includes("perbelanjaan")
@@ -5237,11 +5243,13 @@ function prepareBpaUnitProgramModal(dialog, mode) {
             || name.includes("kuota")
             || name.includes("sektor")
             || name.includes("siribatch")
+            || name === "tahap"
             || name.includes("jumlahsediaada")
             || label.includes("peserta")
             || label.includes("kuota")
             || label.includes("sektor")
             || label.includes("batch")
+            || label === "tahap"
         ) return "participants";
         if (
             name.startsWith("tarikh")
@@ -5263,6 +5271,9 @@ function prepareBpaUnitProgramModal(dialog, mode) {
         if (hasVisibleControl) {
             child.classList.add("bpa-unit-program-form-field");
             if (child.querySelector("textarea")) child.classList.add("bpa-unit-program-form-field--wide");
+            if (child.querySelector('[name="catatan"]')) {
+                child.classList.add("bpa-unit-program-form-field--full");
+            }
             if (child.querySelector('[name="nama_program"], [name="sektor_perniagaan_peserta"]')) {
                 child.classList.add("bpa-unit-program-form-field--wide");
             }
@@ -5990,7 +6001,16 @@ async function navigateTo(url, replace = false) {
         return;
     }
 
-    const targetDashboardUnit = (target.searchParams.get("unit") || "BPA").toUpperCase();
+    const requestedDashboardUnit = target.searchParams.get("unit");
+    const userDashboardUnit = String(window.appCurrentUser?.unit ?? "")
+        .trim()
+        .toUpperCase();
+    const availableDashboardUnits = ["BPA", "UPP", "UAK", "UPU", "UPA", "ULK"]
+        .filter(unit => window.appCurrentUser?.permissions?.[`bpaDashboard${unit}`]?.access === true);
+    const defaultDashboardUnit = availableDashboardUnits.includes(userDashboardUnit)
+        ? userDashboardUnit
+        : availableDashboardUnits[0] || "BPA";
+    const targetDashboardUnit = (requestedDashboardUnit || defaultDashboardUnit).toUpperCase();
     const displayedDashboardRoot = displayedPagePath === "/bpa/dashboard"
         ? pageContent?.querySelector(".bpa-shell-page")
         : null;

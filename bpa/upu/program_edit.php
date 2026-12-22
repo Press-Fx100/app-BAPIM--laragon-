@@ -33,12 +33,12 @@ if (!ctype_digit($id)) {
 $program_id = (int)$id;
 
 $err = '';
-$ok  = '';
 
 // Load program + detail (UPU sahaja)
 $stmt = $pdo->prepare("
     SELECT p.*,
            d.kuota, d.sektor_perniagaan_peserta,
+           d.siri_batch,
            d.jumlah_peserta_pendapatan_bawah_10k,
            d.jumlah_peserta_pendapatan_atas_10k,
            d.jumlah_peserta_bayar_zakat
@@ -78,6 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $kuota_raw = trim($_POST['kuota'] ?? '');
     $kuota = ($kuota_raw === '' ? null : (ctype_digit($kuota_raw) ? (int)$kuota_raw : null));
 
+    $siri_batch = trim($_POST['siri_batch'] ?? '');
     $sektor = trim($_POST['sektor_perniagaan_peserta'] ?? '');
 
     $bawah10_raw = trim($_POST['jumlah_peserta_pendapatan_bawah_10k'] ?? '0');
@@ -172,11 +173,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Upsert detail table
             $stmt2 = $pdo->prepare("
                 INSERT INTO program_upu_detail
-                  (program_id, kuota, sektor_perniagaan_peserta, jumlah_peserta_pendapatan_bawah_10k, jumlah_peserta_pendapatan_atas_10k, jumlah_peserta_bayar_zakat)
+                  (program_id, kuota, siri_batch, sektor_perniagaan_peserta, jumlah_peserta_pendapatan_bawah_10k, jumlah_peserta_pendapatan_atas_10k, jumlah_peserta_bayar_zakat)
                 VALUES
-                  (:program_id, :kuota, :sektor, :bawah10, :atas10, :zakat)
+                  (:program_id, :kuota, :siri_batch, :sektor, :bawah10, :atas10, :zakat)
                 ON DUPLICATE KEY UPDATE
                   kuota = VALUES(kuota),
+                  siri_batch = VALUES(siri_batch),
                   sektor_perniagaan_peserta = VALUES(sektor_perniagaan_peserta),
                   jumlah_peserta_pendapatan_bawah_10k = VALUES(jumlah_peserta_pendapatan_bawah_10k),
                   jumlah_peserta_pendapatan_atas_10k = VALUES(jumlah_peserta_pendapatan_atas_10k),
@@ -185,6 +187,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt2->execute([
                 ':program_id' => $program_id,
                 ':kuota' => $kuota,
+                ':siri_batch' => ($siri_batch === '' ? null : $siri_batch),
                 ':sektor' => ($sektor===''?null:$sektor),
                 ':bawah10' => $bawah10,
                 ':atas10' => $atas10,
@@ -202,22 +205,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 echo json_encode(['success' => true, 'message' => 'Program berjaya dikemaskini.', 'programId' => $program_id]);
                 exit;
             }
-            $ok = "Program berjaya dikemaskini.";
-
-            // reload
-            $stmt = $pdo->prepare("
-                SELECT p.*,
-                       d.kuota, d.sektor_perniagaan_peserta,
-                       d.jumlah_peserta_pendapatan_bawah_10k,
-                       d.jumlah_peserta_pendapatan_atas_10k,
-                       d.jumlah_peserta_bayar_zakat
-                FROM program p
-                LEFT JOIN program_upu_detail d ON d.program_id = p.program_id
-                WHERE p.program_id = ? AND p.unit_id = ?
-                LIMIT 1
-            ");
-            $stmt->execute([$program_id, $upu_id]);
-            $program = $stmt->fetch(PDO::FETCH_ASSOC);
+            header("Location: /bpa/upu/program_list.php?" . http_build_query([
+                'tahun' => $tahun,
+                'msg' => 'Program berjaya dikemaskini.',
+            ]));
+            exit;
 
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -267,7 +259,6 @@ if ($role === 'editor') {
   </div>
 
   <?php if ($err): ?><div class="alert alert-danger"><?= htmlspecialchars($err) ?></div><?php endif; ?>
-  <?php if ($ok): ?><div class="alert alert-success"><?= htmlspecialchars($ok) ?></div><?php endif; ?>
 
   <div class="card shadow-sm border-0">
     <div class="card-body">
@@ -326,6 +317,13 @@ if ($role === 'editor') {
           <label class="form-label">Kuota</label>
           <input type="number" name="kuota" class="form-control" min="0"
                  value="<?= htmlspecialchars($program['kuota'] ?? '') ?>">
+        </div>
+
+        <div class="col-md-3">
+          <label class="form-label">Siri / Batch</label>
+          <input type="text" name="siri_batch" class="form-control"
+                 placeholder="Contoh: Batch 1 / Siri 2"
+                 value="<?= htmlspecialchars($program['siri_batch'] ?? '') ?>">
         </div>
 
         <div class="col-md-3">

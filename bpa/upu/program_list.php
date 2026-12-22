@@ -77,6 +77,7 @@ SELECT
   p.bil_peserta AS bil_peserta_paparan,
   p.tahun,
   p.nama_program,
+  pud.siri_batch,
   p.tarikh_mula,
   p.tarikh_tamat,
   p.tempoh_kontrak,
@@ -85,6 +86,7 @@ SELECT
   p.dana_wakalah_rm,
   p.status
 FROM program p
+LEFT JOIN program_upu_detail pud ON pud.program_id = p.program_id
 WHERE p.unit_id = :unit_id
   AND p.tahun = :tahun
 ";
@@ -195,7 +197,12 @@ if ($role === 'admin') {
   </div>
 
   <?php if ($msg): ?>
-    <div class="alert alert-info"><?= htmlspecialchars($msg) ?></div>
+    <?php if (str_contains($msg, 'berjaya')): ?>
+      <div hidden data-bpa-app-alert="<?= htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') ?>"
+           data-bpa-app-alert-type="success"></div>
+    <?php else: ?>
+      <div class="alert alert-info"><?= htmlspecialchars($msg) ?></div>
+    <?php endif; ?>
   <?php endif; ?>
 
   <!-- Filter -->
@@ -258,6 +265,7 @@ if ($role === 'admin') {
             <tr>
               <th style="width:60px;">BIL.</th>
               <th class="col-program">PROGRAM</th>
+              <th style="width:120px;">SIRI/BATCH</th>
               <th style="width:210px;">TARIKH / TEMPOH</th>
               <th style="width:140px;">PERUNTUKAN</th>
               <th style="width:140px;">PERBELANJAAN</th>
@@ -268,7 +276,7 @@ if ($role === 'admin') {
           <tbody>
             <?php if (!$rows): ?>
               <tr>
-                <td colspan="7" class="text-center text-muted py-4">Tiada program direkodkan.</td>
+                <td colspan="8" class="text-center text-muted py-4">Tiada program direkodkan.</td>
               </tr>
             <?php else: ?>
               <?php foreach ($rows as $i => $r): ?>
@@ -286,6 +294,8 @@ if ($role === 'admin') {
                       <span class="status-badge bg-<?= $statusClass ?>"><?= htmlspecialchars(strtoupper($status)) ?></span>
                     </div>
                   </td>
+
+                  <td class="center"><?= htmlspecialchars($r['siri_batch'] ?? '-') ?></td>
 
                   <td class="center">
                     <?= htmlspecialchars(formatTarikhTempoh($r['tarikh_mula'],$r['tarikh_tamat'],$r['tempoh_kontrak'])) ?>

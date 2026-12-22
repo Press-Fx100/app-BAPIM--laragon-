@@ -78,6 +78,8 @@ SELECT
   COALESCE(pud.jumlah_peserta_semasa, p.bil_peserta, 0) AS bil_peserta_paparan,
   p.tahun,
   p.nama_program,
+  pud.siri_batch,
+  pud.tahap,
   p.tarikh_mula,
   p.tarikh_tamat,
   p.tempoh_kontrak,
@@ -296,6 +298,8 @@ if ($role === 'editor') {
             <tr>
               <th style="width:60px;">BIL.</th>
               <th class="col-program">PROGRAM</th>
+              <th style="width:120px;">SIRI/BATCH</th>
+              <th style="width:100px;">TAHAP</th>
               <th style="width:220px;">TARIKH PELAKSANAAN / TEMPOH</th>
               <th style="width:140px;">PERUNTUKAN</th>
               <th style="width:140px;">PERBELANJAAN</th>
@@ -306,7 +310,7 @@ if ($role === 'editor') {
           <tbody>
             <?php if (!$rows): ?>
               <tr>
-                <td colspan="7" class="text-center text-muted py-4">Tiada program direkodkan.</td>
+                <td colspan="9" class="text-center text-muted py-4">Tiada program direkodkan.</td>
               </tr>
             <?php else: ?>
               <?php foreach ($rows as $i => $r): ?>
@@ -324,6 +328,9 @@ if ($role === 'editor') {
                       <span class="status-badge bg-<?= $statusClass ?>"><?= htmlspecialchars(strtoupper($status)) ?></span>
                     </div>
                   </td>
+
+                  <td class="center"><?= htmlspecialchars($r['siri_batch'] ?? '-') ?></td>
+                  <td class="center"><?= htmlspecialchars($r['tahap'] ?? '-') ?></td>
 
                   <td class="center">
                     <?= htmlspecialchars(formatTarikhTempoh(

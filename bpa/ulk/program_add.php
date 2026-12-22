@@ -41,6 +41,7 @@ $form = [
   'tarikh_mula_lanjutan' => '',
   'tarikh_tamat_lanjutan' => '',
   'siri_batch' => '',
+  'tahap' => '',
   'tarikh_masuk' => '',
   'tarikh_tamat_pengajian' => '',
   'tempoh_pengajian' => '',
@@ -84,6 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $tarikh_mula_lanjutan = trim($form['tarikh_mula_lanjutan']);
     $tarikh_tamat_lanjutan = trim($form['tarikh_tamat_lanjutan']);
     $siri_batch = trim($form['siri_batch']);
+    $tahap = trim($form['tahap']);
     $tarikh_masuk = trim($form['tarikh_masuk']);
     $tarikh_tamat_pengajian = trim($form['tarikh_tamat_pengajian']);
     $tempoh_pengajian = trim($form['tempoh_pengajian']);
@@ -194,12 +196,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $stmt2 = $pdo->prepare("
                 INSERT INTO program_ulk_detail
-                  (program_id, kuota, jumlah_sedia_ada, siri_batch, tarikh_masuk, tarikh_tamat_pengajian, tempoh_pengajian, tempat_pengajian,
+                  (program_id, kuota, jumlah_sedia_ada, siri_batch, tahap, tarikh_masuk, tarikh_tamat_pengajian, tempoh_pengajian, tempat_pengajian,
                    tarikh_mula_lanjutan, tarikh_tamat_lanjutan,
                    jumlah_peserta_semasa, baki_jumlah_peserta, jumlah_peserta_bekerja, jumlah_peserta_tarik_diri,
                    peruntukan_semasa_rm, baki_belanja_rm)
                 VALUES
-                  (:program_id, :kuota, :jumlah_sedia_ada, :siri_batch, :tarikh_masuk, :tarikh_tamat_pengajian, :tempoh_pengajian, :tempat_pengajian,
+                  (:program_id, :kuota, :jumlah_sedia_ada, :siri_batch, :tahap, :tarikh_masuk, :tarikh_tamat_pengajian, :tempoh_pengajian, :tempat_pengajian,
                    :tarikh_mula_lanjutan, :tarikh_tamat_lanjutan,
                    :semasa, :baki, :bekerja, :tarik,
                    :peruntukan_semasa, :baki_belanja)
@@ -209,6 +211,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ':kuota' => $kuota,
                 ':jumlah_sedia_ada' => (int)($sedia ?? 0),
                 ':siri_batch' => ($siri_batch===''?null:$siri_batch),
+                ':tahap' => ($tahap===''?null:$tahap),
                 ':tarikh_masuk' => ($tarikh_masuk===''?null:$tarikh_masuk),
                 ':tarikh_tamat_pengajian' => ($tarikh_tamat_pengajian===''?null:$tarikh_tamat_pengajian),
                 ':tempoh_pengajian' => ($tempoh_pengajian===''?null:$tempoh_pengajian),
@@ -377,6 +380,12 @@ if ($role === 'editor') {
           <input type="text" name="siri_batch" class="form-control"
                  placeholder="Contoh: Batch 1 / Siri 2"
                  value="<?= htmlspecialchars($form['siri_batch']) ?>">
+        </div>
+
+        <div class="col-md-3">
+          <label class="form-label">Tahap</label>
+          <input type="text" name="tahap" class="form-control"
+                 value="<?= htmlspecialchars($form['tahap']) ?>">
         </div>
 
         <div class="col-md-3">

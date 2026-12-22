@@ -199,38 +199,6 @@
     padding: 16px 24px 36px;
 }
 
-.bpa-dashboard-selector--units {
-    container-type: inline-size;
-    gap: clamp(6px, 1vw, 12px);
-    overflow: hidden;
-}
-
-.bpa-dashboard-selector--units .bpa-dashboard-card {
-    flex: 1 1 0;
-}
-
-@container (max-width: 1050px) {
-    .bpa-dashboard-selector--units .bpa-dashboard-card__copy small {
-        display: none;
-    }
-}
-
-@container (max-width: 600px) {
-    .bpa-dashboard-selector--units .bpa-dashboard-card {
-        min-height: 56px;
-        justify-content: center;
-        padding: 12px 4px 8px;
-    }
-
-    .bpa-dashboard-selector--units .bpa-dashboard-card__copy {
-        justify-items: center;
-    }
-
-    .bpa-dashboard-selector--units .bpa-dashboard-card > i {
-        display: none;
-    }
-}
-
 .main-content > .bpa-program-list-selector {
     gap: 16px;
 }
@@ -8777,9 +8745,9 @@ select:focus-visible {
 
 .participant-unit-selector {
     gap: clamp(6px, 1vw, 12px);
-    margin: 0 -8px 16px;
+    margin: -8px -8px 0;
     overflow-x: auto;
-    padding: 8px;
+    padding: 16px 8px 24px;
 }
 
 .participant-unit-selector .bpa-dashboard-card {
@@ -12430,6 +12398,10 @@ body.create-account-document {
     grid-column: span 2;
 }
 
+.bpa-create-dialog--unit-program .bpa-unit-program-form-grid > .bpa-unit-program-form-field--full {
+    grid-column: 1 / -1;
+}
+
 .bpa-create-dialog--unit-program .bpa-unit-program-add-form > [class*="col-"] {
     min-width: 0;
 }
@@ -14483,6 +14455,21 @@ html.auth-form-transition-enter .create-account-form-panel > :not([hidden]) {
     height: auto;
     padding: 12px 10px;
     border-color: #edf0f5;
+}
+
+.participant-page .participant-checkbox-cell {
+    text-align: center;
+}
+
+.participant-page .participant-inline-checkbox {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--primary);
+    cursor: pointer;
+}
+
+.participant-page .participant-inline-checkbox:disabled {
+    cursor: not-allowed;
 }
 
 .participant-page .participant-table-card .participant-table tbody tr:nth-child(even) td,

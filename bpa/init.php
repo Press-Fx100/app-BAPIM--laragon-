@@ -138,6 +138,8 @@ require_once __DIR__ . '/migrations/import_program_big_data_2022_2025.php';
 require_once __DIR__ . '/migrations/remove_excluded_program_big_data_2022_2025.php';
 require_once __DIR__ . '/migrations/correct_excluded_program_big_data_2022_2025.php';
 require_once __DIR__ . '/migrations/add_upp_unit.php';
+require_once __DIR__ . '/migrations/add_upu_siri_batch.php';
+require_once __DIR__ . '/migrations/add_ulk_tahap.php';
 require_once __DIR__ . '/migrations/create_agensi_table.php';
 require_once __DIR__ . '/migrations/upgrade_agensi_sample_schema.php';
 require_once __DIR__ . '/migrations/seed_agensi_sample_rows.php';
@@ -191,6 +193,22 @@ try {
     }
 } catch (Throwable $error) {
     error_log('BPA UPP unit migration failed: ' . $error->getMessage());
+}
+
+try {
+    if (addBpaUpuSiriBatchColumn($pdo)) {
+        error_log('UPU Siri/Batch column added to program details.');
+    }
+} catch (Throwable $error) {
+    error_log('UPU Siri/Batch migration failed: ' . $error->getMessage());
+}
+
+try {
+    if (addBpaUlkTahapColumn($pdo)) {
+        error_log('ULK Tahap column added to program details.');
+    }
+} catch (Throwable $error) {
+    error_log('ULK Tahap migration failed: ' . $error->getMessage());
 }
 
 try {

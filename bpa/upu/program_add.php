@@ -29,7 +29,6 @@ if ($role === 'editor' && (int)$unit_id_session !== $upu_id) {
 }
 
 $err = '';
-$ok  = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
@@ -54,6 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $bil_peserta = ($bil_peserta_raw === '' ? null : (ctype_digit($bil_peserta_raw) ? (int)$bil_peserta_raw : null));
 
     // UPU detail
+    $siri_batch = trim($_POST['siri_batch'] ?? '');
     $sektor = trim($_POST['sektor_perniagaan_peserta'] ?? '');
     $bawah10_raw = trim($_POST['jumlah_peserta_pendapatan_bawah_10k'] ?? '0');
     $atas10_raw  = trim($_POST['jumlah_peserta_pendapatan_atas_10k'] ?? '0');
@@ -142,13 +142,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // insert detail UPU
             $stmt2 = $pdo->prepare("
                 INSERT INTO program_upu_detail
-                (program_id, kuota, sektor_perniagaan_peserta, jumlah_peserta_pendapatan_bawah_10k, jumlah_peserta_pendapatan_atas_10k, jumlah_peserta_bayar_zakat)
+                (program_id, kuota, siri_batch, sektor_perniagaan_peserta, jumlah_peserta_pendapatan_bawah_10k, jumlah_peserta_pendapatan_atas_10k, jumlah_peserta_bayar_zakat)
                 VALUES
-                (:program_id, :kuota, :sektor, :bawah10, :atas10, :zakat)
+                (:program_id, :kuota, :siri_batch, :sektor, :bawah10, :atas10, :zakat)
             ");
             $stmt2->execute([
                 ':program_id' => $program_id,
                 ':kuota' => $kuota,
+                ':siri_batch' => ($siri_batch === '' ? null : $siri_batch),
                 ':sektor' => ($sektor===''?null:$sektor),
                 ':bawah10' => $bawah10,
                 ':atas10' => $atas10,
@@ -167,8 +168,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
 
-            $ok = "Program UPU berjaya ditambah!";
-            $_POST = [];
+            header("Location: /bpa/upu/program_list.php?" . http_build_query([
+                'tahun' => $tahun,
+                'msg' => 'Program berjaya ditambah.',
+            ]));
+            exit;
         } catch (Throwable $e) {
             $pdo->rollBack();
             $err = "Gagal tambah program: " . $e->getMessage();
@@ -212,7 +216,6 @@ if ($role === 'editor') {
   </div>
 
   <?php if ($err): ?><div class="alert alert-danger"><?= htmlspecialchars($err) ?></div><?php endif; ?>
-  <?php if ($ok): ?><div class="alert alert-success"><?= htmlspecialchars($ok) ?></div><?php endif; ?>
 
   <div class="card shadow-sm border-0">
     <div class="card-body">
@@ -271,6 +274,13 @@ if ($role === 'editor') {
           <label class="form-label">Kuota</label>
           <input type="number" name="kuota" class="form-control" min="0"
                  value="<?= htmlspecialchars($_POST['kuota'] ?? '') ?>">
+        </div>
+
+        <div class="col-md-3">
+          <label class="form-label">Siri / Batch</label>
+          <input type="text" name="siri_batch" class="form-control"
+                 placeholder="Contoh: Batch 1 / Siri 2"
+                 value="<?= htmlspecialchars($_POST['siri_batch'] ?? '') ?>">
         </div>
 
         <div class="col-md-3">
