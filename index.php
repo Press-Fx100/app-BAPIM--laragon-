@@ -3634,6 +3634,7 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         exit;
     }
     $appShellUser = $user;
+    $appShellPdo = $pdo;
 
     $requiredBpaPermission = requiredBpaPageForPath($path, $pdo);
     if (!canAccessUserPage($user, $requiredBpaPermission)) {
@@ -6866,10 +6867,10 @@ if (preg_match('#^(?:/app-bapim)?/bpa/(.+)$#', $path, $bpaMatch)) {
         .bpa-shell-page[data-program-list-unit] table.program-unit-table thead th:nth-child(1) {
             width: 5% !important;
         }
-        .bpa-shell-page[data-program-list-unit] table.program-unit-table thead th:nth-child(2) {
+        .bpa-shell-page[data-program-list-unit] table.program-unit-table thead th:nth-child(2):not(.col-tahap) {
             width: 29% !important;
         }
-        .bpa-shell-page[data-program-list-unit] table.program-unit-table thead th:nth-child(3) {
+        .bpa-shell-page[data-program-list-unit] table.program-unit-table thead th:nth-child(3):not(.col-program) {
             width: 18% !important;
         }
         .bpa-shell-page[data-program-list-unit] table.program-unit-table thead th:nth-child(4),

@@ -20,10 +20,11 @@ let tableHeaderDrag = null;
 let suppressTableHeaderClick = null;
 let leaveConfirmationPending = false;
 let bpaAddModal = null;
-let programFilterTimer = null;
+let programFilterController = null;
 const customSelectPortalMenus = new WeakMap();
 const customSelectPortalOwners = new WeakMap();
 const customSelectPortalPositions = new WeakMap();
+const bpaKpiNumberAnimationStates = new WeakMap();
 const appScrollAnimations = new WeakMap();
 const programDateRangeStates = new WeakMap();
 const unitProgramDatePickerMenus = new WeakMap();
@@ -1361,8 +1362,8 @@ document.addEventListener("input", event => {
         ? event.target.closest("[data-program-filter-form] input[name='q'], [data-unit-program-filter-form] input[name='q']")
         : null;
     if (!search) return;
-    window.clearTimeout(programFilterTimer);
-    programFilterTimer = window.setTimeout(() => search.form?.requestSubmit(), 300);
+    programFilterController?.abort();
+    if (search.form?.isConnected) search.form.requestSubmit();
 });
 
 document.addEventListener("change", event => {
@@ -1370,7 +1371,7 @@ document.addEventListener("change", event => {
         ? event.target.closest("[data-program-filter-form] select, [data-unit-program-filter-form] select")
         : null;
     if (!control || control.form?.dataset.programResetting === "true") return;
-    window.clearTimeout(programFilterTimer);
+    programFilterController?.abort();
     control.form?.requestSubmit();
 });
 
@@ -1533,7 +1534,8 @@ async function loadBpaProgramList(unit, parameters, request = {}) {
     const response = await fetch(url.href, {
         method: request.method || "GET",
         headers,
-        body: request.body
+        body: request.body,
+        signal: request.signal
     });
     if (!response.ok) {
         throw new Error(`Senarai program ${unit} tidak dapat dimuatkan (HTTP ${response.status}).`);
@@ -1574,11 +1576,6 @@ function updateBpaProgramListResults(root, markup) {
         currentSummaryCards.forEach((value, index) => {
             value.textContent = incomingSummaryCards[index].textContent;
         });
-        animateBpaProgramListElement(
-            currentResults.querySelector(".row.g-3.mb-3.no-print"),
-            "bpa-dashboard-content-enter",
-            80
-        );
 
         const currentReport = currentResults.querySelector(".program-report-card");
         const incomingReport = incomingResults.querySelector(".program-report-card");
@@ -1586,10 +1583,16 @@ function updateBpaProgramListResults(root, markup) {
             throw new Error("Jadual program tiada dalam respons.");
         }
         currentReport.replaceChildren(...incomingReport.childNodes);
-        currentReport.classList.remove("program-report-enter");
-        void currentReport.offsetWidth;
-        currentReport.classList.add("program-report-enter");
     } else {
+        const currentSummaryCards = [...root.querySelectorAll(".summary-number")];
+        const incomingSummaryCards = [...incoming.querySelectorAll(".summary-number")];
+        if (currentSummaryCards.length !== incomingSummaryCards.length) {
+            throw new Error("Ringkasan program tidak sepadan dengan respons.");
+        }
+        currentSummaryCards.forEach((value, index) => {
+            value.textContent = incomingSummaryCards[index].textContent;
+        });
+
         const currentTable = root.querySelector("table");
         const incomingTable = incoming.querySelector("table");
         const currentTableCard = currentTable?.closest(".card, .content-card");
@@ -1599,6 +1602,8 @@ function updateBpaProgramListResults(root, markup) {
         }
         currentTableCard.replaceWith(incomingTableCard);
     }
+
+    animateBpaDashboardKpiNumbers(root, ".summary-number");
 
     const currentError = root.querySelector(".alert.alert-danger.no-print");
     const incomingError = incoming.querySelector(".alert.alert-danger.no-print");
@@ -1833,11 +1838,18 @@ async function selectBpaProgramList(unit, selector, root, parameters = new URLSe
     const card = bpaProgramListCards.find(item => item.id === unit);
     if (!card || !selector.isConnected || !root.isConnected) return;
 
+    if (!request.preserveLayout) {
+        programFilterController?.abort();
+        programFilterController = null;
+    }
+
     selector.dataset.activeUnit = unit;
-    selector.querySelectorAll("[data-bpa-program-list-unit]").forEach(button => {
-        button.setAttribute("aria-pressed", String(button.dataset.bpaProgramListUnit === unit));
-        button.disabled = true;
-    });
+    if (!request.preserveLayout) {
+        selector.querySelectorAll("[data-bpa-program-list-unit]").forEach(button => {
+            button.setAttribute("aria-pressed", String(button.dataset.bpaProgramListUnit === unit));
+            button.disabled = true;
+        });
+    }
 
     try {
         const result = await loadBpaProgramList(unit, parameters, request);
@@ -1870,9 +1882,11 @@ async function selectBpaProgramList(unit, selector, root, parameters = new URLSe
         if (unit !== "BPA") currentUrl.searchParams.set("unit", unit);
         window.history.replaceState({}, "", currentUrl.href);
     } finally {
-        selector.querySelectorAll("[data-bpa-program-list-unit]").forEach(button => {
-            button.disabled = false;
-        });
+        if (!request.preserveLayout) {
+            selector.querySelectorAll("[data-bpa-program-list-unit]").forEach(button => {
+                button.disabled = false;
+            });
+        }
     }
 }
 
@@ -3596,6 +3610,7 @@ function animateBpaDashboardKpiNumbers(
     root.querySelectorAll(selector).forEach((element, index) => {
         if (!includeUnitChartNumbers && element.closest(".bpa-unit-participant-charts")) return;
 
+        bpaKpiNumberAnimationStates.get(element)?.cancel();
         const target = element.textContent;
         const start = startValues?.[index];
         const numericPattern = /^([^0-9-]*)(-?\d[\d,]*(?:\.\d+)?)([^0-9]*)$/;
@@ -3611,13 +3626,61 @@ function animateBpaDashboardKpiNumbers(
             : NaN;
 
         const hasStartValue = startParts && Number.isFinite(startValue);
+        const startAnimation = updateValue => {
+            animations.push(new Promise(resolve => {
+                const ariaLabel = element.getAttribute("aria-label");
+                let frameId = null;
+                let settled = false;
+                let animationState;
+                const finish = () => {
+                    if (frameId !== null) {
+                        window.cancelAnimationFrame(frameId);
+                        frameId = null;
+                    }
+                    if (bpaKpiNumberAnimationStates.get(element) === animationState) {
+                        bpaKpiNumberAnimationStates.delete(element);
+                        if (ariaLabel === null) {
+                            element.removeAttribute("aria-label");
+                        } else {
+                            element.setAttribute("aria-label", ariaLabel);
+                        }
+                    }
+                    if (!settled) {
+                        settled = true;
+                        resolve();
+                    }
+                };
+                animationState = { cancel: finish };
+                bpaKpiNumberAnimationStates.set(element, animationState);
+                element.setAttribute("aria-label", target);
+
+                const startedAt = performance.now();
+                const animate = now => {
+                    frameId = null;
+                    if (bpaKpiNumberAnimationStates.get(element) !== animationState) {
+                        finish();
+                        return;
+                    }
+                    if (updateValue(now, startedAt)) {
+                        finish();
+                    } else {
+                        frameId = window.requestAnimationFrame(animate);
+                    }
+                };
+                frameId = window.requestAnimationFrame(animate);
+            }));
+        };
+
         if (
             targetParts &&
             Number.isFinite(targetValue) &&
             (hasStartValue || smoothMissingValues)
         ) {
             const animationStartValue = hasStartValue ? startValue : 0;
-            if (animationStartValue === targetValue) return;
+            if (animationStartValue === targetValue) {
+                element.textContent = target;
+                return;
+            }
 
             const decimalPlaces = (targetParts[2].split(".")[1] || "").length;
             const useGrouping = targetParts[2].includes(",") || startParts?.[2].includes(",") === true;
@@ -3629,70 +3692,39 @@ function animateBpaDashboardKpiNumbers(
                 return `${targetParts[1]}${formattedInteger}` +
                     `${fraction === undefined ? "" : `.${fraction}`}${targetParts[3]}`;
             };
-            const ariaLabel = element.getAttribute("aria-label");
-            element.setAttribute("aria-label", target);
             element.textContent = formatValue(animationStartValue);
-            animations.push(new Promise(resolve => {
-                const startedAt = performance.now();
-                const updateValue = now => {
-                    const progress = Math.min((now - startedAt) / duration, 1);
-                    const easedProgress = progress * progress * (3 - 2 * progress);
-                    const value = animationStartValue +
-                        (targetValue - animationStartValue) * easedProgress;
-                    element.textContent = progress < 1 ? formatValue(value) : target;
-
-                    if (progress < 1) {
-                        window.requestAnimationFrame(updateValue);
-                    } else {
-                        if (ariaLabel === null) {
-                            element.removeAttribute("aria-label");
-                        } else {
-                            element.setAttribute("aria-label", ariaLabel);
-                        }
-                        resolve();
-                    }
-                };
-
-                window.requestAnimationFrame(updateValue);
-            }));
+            startAnimation((now, startedAt) => {
+                const progress = Math.min((now - startedAt) / duration, 1);
+                const easedProgress = progress * progress * (3 - 2 * progress);
+                const value = animationStartValue +
+                    (targetValue - animationStartValue) * easedProgress;
+                element.textContent = progress < 1 ? formatValue(value) : target;
+                return progress >= 1;
+            });
             return;
         }
 
-        if (smoothMissingValues) return;
+        if (smoothMissingValues) {
+            element.textContent = target;
+            return;
+        }
 
         const digitCount = (target.match(/\d/g) || []).length;
         if (!digitCount) return;
 
-        const ariaLabel = element.getAttribute("aria-label");
-        element.setAttribute("aria-label", target);
-        animations.push(new Promise(resolve => {
-            const startedAt = performance.now();
-            const updateDigits = now => {
-                const progress = Math.min((now - startedAt) / duration, 1);
-                let digitIndex = 0;
-                element.textContent = target.replace(/\d/g, digit => {
-                    const lockAt = .55 + ((digitIndex + 1) / digitCount) * .4;
-                    digitIndex += 1;
-                    if (progress >= lockAt) return digit;
+        startAnimation((now, startedAt) => {
+            const progress = Math.min((now - startedAt) / duration, 1);
+            let digitIndex = 0;
+            element.textContent = target.replace(/\d/g, digit => {
+                const lockAt = .55 + ((digitIndex + 1) / digitCount) * .4;
+                digitIndex += 1;
+                if (progress >= lockAt) return digit;
 
-                    const randomDigit = Math.floor(Math.random() * 9);
-                    return String(randomDigit >= Number(digit) ? randomDigit + 1 : randomDigit);
-                });
-
-                if (progress < 1) {
-                    window.requestAnimationFrame(updateDigits);
-                } else {
-                    if (ariaLabel === null) {
-                        element.removeAttribute("aria-label");
-                    } else {
-                        element.setAttribute("aria-label", ariaLabel);
-                    }
-                    resolve();
-                }
-            };
-
-            window.requestAnimationFrame(updateDigits);
-        }));
+                const randomDigit = Math.floor(Math.random() * 9);
+                return String(randomDigit >= Number(digit) ? randomDigit + 1 : randomDigit);
+            });
+            return progress >= 1;
+        });
     });
     return Promise.all(animations);
 }
@@ -5008,6 +5040,8 @@ function prepareBpaUnitProgramModal(dialog, mode) {
         const cardBody = container.querySelector(".card .card-body");
         if (!cardBody) return;
         const title = cardBody.querySelector("h5");
+        const participantHeading = cardBody.querySelector("[data-program-participants-heading]");
+        const participantList = cardBody.querySelector("[data-program-participants]");
         let status = "";
         let year = "";
         let currentSection = "";
@@ -5088,7 +5122,7 @@ function prepareBpaUnitProgramModal(dialog, mode) {
         };
 
         for (const child of [...cardBody.children]) {
-            if (child === title) continue;
+            if (child === title || child === participantHeading || child === participantList) continue;
             if (child.matches("h6")) {
                 currentSection = child.textContent.trim();
                 continue;
@@ -5190,6 +5224,11 @@ function prepareBpaUnitProgramModal(dialog, mode) {
         if (notesFields.length) {
             const section = createSection("Catatan", "bi-chat-left-text");
             section.append(createFieldGrid(notesFields));
+            cardBody.append(section);
+        }
+        if (participantList) {
+            const section = createSection("Senarai Peserta", "bi-people");
+            section.append(participantList);
             cardBody.append(section);
         }
 
@@ -6293,13 +6332,22 @@ document.addEventListener("submit", event => {
         : new URLSearchParams(window.location.search);
     parameters.delete("unit");
     const body = method === "GET" ? undefined : new FormData(form);
+    const controller = new AbortController();
+    programFilterController?.abort();
+    programFilterController = controller;
     selectBpaProgramList(unit, selector, root, parameters, {
         method,
         body,
-        preserveLayout: unit === "BPA"
+        preserveLayout: true,
+        signal: controller.signal
     }).catch(error => {
+        if (error?.name === "AbortError") return;
         console.error("BPA program list filter error:", error);
         showBpaDashboardError(root, error);
+    }).finally(() => {
+        if (programFilterController === controller) {
+            programFilterController = null;
+        }
     });
 });
 

@@ -8539,6 +8539,10 @@ body { min-width: 320px; font-feature-settings: "tnum" 1, "lnum" 1; }
     background: transparent;
     box-shadow: none;
 }
+.participant-details-dialog #participantListParticipantSection {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
 .participant-details-dialog .participant-program-list-section:last-child {
     padding-bottom: 0;
     border-bottom: 0;
@@ -8603,6 +8607,13 @@ body { min-width: 320px; font-feature-settings: "tnum" 1, "lnum" 1; }
 .participant-detail-field--span-2 { grid-column: span 2; }
 .participant-detail-field--span-3 { grid-column: span 3; }
 .participant-detail-field--span-4 { grid-column: 1 / -1; }
+.participant-detail-field--new-row { grid-column-start: 1; }
+.participant-detail-field--checkbox-inline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+}
 .participant-detail-subsection-title {
     grid-column: 1 / -1;
     margin: 4px 0 0;
@@ -8612,17 +8623,26 @@ body { min-width: 320px; font-feature-settings: "tnum" 1, "lnum" 1; }
     font-size: 12px;
     font-weight: 700;
 }
-.participant-detail-field--checkbox .participant-detail-input[type="checkbox"] {
+.participant-detail-field--checkbox .participant-detail-checkbox-input {
     width: 18px;
     min-height: 18px;
     height: 18px;
-    padding: 0;
+    margin: 0;
     accent-color: var(--primary);
     cursor: pointer;
 }
-.participant-detail-field--checkbox .participant-detail-input[type="checkbox"]:disabled {
+.participant-detail-field--checkbox .participant-detail-checkbox-input:disabled {
     cursor: default;
 }
+.participant-detail-checkbox-value {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    color: var(--text-secondary);
+    font-size: 16px;
+    font-weight: 700;
+}
+.participant-detail-checkbox-value.is-checked { color: var(--primary); }
 .participant-detail-input {
     box-sizing: border-box;
     width: 100%;

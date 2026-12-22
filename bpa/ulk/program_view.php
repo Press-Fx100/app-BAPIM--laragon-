@@ -57,6 +57,179 @@ if (!$program) {
     exit;
 }
 
+function ulkProgramViewTokens(string $value): array
+{
+    $tokens = preg_split(
+        '/[^\p{L}\p{N}]+/u',
+        mb_strtolower(trim($value), 'UTF-8'),
+        -1,
+        PREG_SPLIT_NO_EMPTY
+    );
+    if ($tokens === false) {
+        return [];
+    }
+
+    $ignoredTokens = ['program', 'kursus', 'kjp', 'juruteknik'];
+    return array_values(array_unique(array_filter(
+        $tokens,
+        static fn(string $token): bool =>
+            !in_array($token, $ignoredTokens, true) && !ctype_digit($token)
+    )));
+}
+
+function ulkProgramViewNamesMatch(string $participantProgram, string $programName): bool
+{
+    $programTokens = ulkProgramViewTokens($programName);
+    $participantTokens = ulkProgramViewTokens($participantProgram);
+    if ($programTokens === [] || $participantTokens === []) {
+        return false;
+    }
+
+    return count(array_intersect($programTokens, $participantTokens))
+        >= min(2, count($programTokens));
+}
+
+function ulkProgramViewBatchNumbers(string $value): array
+{
+    preg_match_all('/\d+/', $value, $matches);
+    return array_values(array_unique(array_map(
+        static fn(string $number): string => ltrim($number, '0') ?: '0',
+        $matches[0]
+    )));
+}
+
+function ulkProgramViewBatchMatches(string $programBatch, string $participantBatch): bool
+{
+    $programBatch = trim($programBatch);
+    if ($programBatch === '' || in_array(strtoupper($programBatch), ['-', 'N/A', 'TIADA'], true)) {
+        return true;
+    }
+
+    $programNumbers = ulkProgramViewBatchNumbers($programBatch);
+    $participantNumbers = ulkProgramViewBatchNumbers($participantBatch);
+    if ($programNumbers !== []) {
+        return array_intersect($programNumbers, $participantNumbers) !== [];
+    }
+
+    $normalize = static function (string $value): string {
+        return preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower(trim($value), 'UTF-8')) ?? '';
+    };
+    return $normalize($programBatch) !== ''
+        && $normalize($programBatch) === $normalize($participantBatch);
+}
+
+function ulkProgramViewBatchKey(string $batch): string
+{
+    $numbers = ulkProgramViewBatchNumbers($batch);
+    if ($numbers !== []) {
+        return 'number:' . implode(',', $numbers);
+    }
+
+    return 'label:' . (preg_replace(
+        '/[^\p{L}\p{N}]+/u',
+        '',
+        mb_strtolower(trim($batch), 'UTF-8')
+    ) ?? '');
+}
+
+$participantViewer = isset($appShellUser) && is_array($appShellUser)
+    ? $appShellUser
+    : [];
+$participantUnitScope = $participantViewer
+    ? dashboardRecordUnitScope($participantViewer, 'participants')
+    : [];
+$canViewUlkParticipants = $participantUnitScope === null
+    || in_array('ULK', $participantUnitScope, true);
+$ulkParticipantGroups = [];
+
+if ($canViewUlkParticipants) {
+    ensureActiveRecordSchema($appShellPdo);
+    $participantStatement = $appShellPdo->prepare("
+        SELECT
+            r.id,
+            r.nama,
+            r.kad_pengenalan,
+            r.program AS participant_program,
+            d.program AS ulk_program,
+            d.batch
+        FROM participant_records r
+        JOIN datasets ds ON ds.id = r.dataset_id
+        LEFT JOIN participant_ulk_detail d ON d.participant_record_id = r.id
+        WHERE r.deleted_at IS NULL
+          AND UPPER(TRIM(COALESCE(NULLIF(ds.unit_incharge, ''), r.unit))) = 'ULK'
+        ORDER BY ds.updated_at DESC,
+                 (r.source_row_index IS NULL) ASC,
+                 r.source_row_index ASC,
+                 r.id ASC
+    ");
+    $participantStatement->execute();
+    $seenParticipants = [];
+    foreach ($participantStatement->fetchAll(PDO::FETCH_ASSOC) as $participant) {
+        $participantName = trim((string)($participant['nama'] ?? ''));
+        if ($participantName === '') {
+            continue;
+        }
+
+        $programValues = [
+            (string)($participant['participant_program'] ?? ''),
+            (string)($participant['ulk_program'] ?? ''),
+        ];
+        $hasMatchingProgram = false;
+        foreach ($programValues as $programValue) {
+            foreach (explode(',', $programValue) as $participantProgram) {
+                if (ulkProgramViewNamesMatch($participantProgram, (string)$program['nama_program'])) {
+                    $hasMatchingProgram = true;
+                    break 2;
+                }
+            }
+        }
+        if (!$hasMatchingProgram) {
+            continue;
+        }
+
+        $participantBatch = trim((string)($participant['batch'] ?? ''));
+        if (!ulkProgramViewBatchMatches(
+            (string)($program['siri_batch'] ?? ''),
+            $participantBatch
+        )) {
+            continue;
+        }
+
+        $identity = strtoupper(preg_replace(
+            '/\s+/u',
+            '',
+            trim((string)($participant['kad_pengenalan'] ?? ''))
+        ) ?? '');
+        $identity = $identity !== '' ? $identity : 'RECORD:' . (int)$participant['id'];
+        if (isset($seenParticipants[$identity])) {
+            continue;
+        }
+        $seenParticipants[$identity] = true;
+
+        $groupLabel = $participantBatch !== '' && $participantBatch !== '-'
+            ? $participantBatch
+            : 'Siri/Batch tidak dinyatakan';
+        $groupKey = ulkProgramViewBatchKey($groupLabel);
+        if (!isset($ulkParticipantGroups[$groupKey])) {
+            $ulkParticipantGroups[$groupKey] = [
+                'label' => $groupLabel,
+                'participants' => [],
+            ];
+        }
+        $ulkParticipantGroups[$groupKey]['participants'][] = $participantName;
+    }
+
+    uasort(
+        $ulkParticipantGroups,
+        static fn(array $left, array $right): int =>
+            strnatcasecmp($left['label'], $right['label'])
+    );
+    foreach ($ulkParticipantGroups as &$group) {
+        usort($group['participants'], 'strnatcasecmp');
+    }
+    unset($group);
+}
+
 function formatTarikhTempoh($mula, $tamat, $tempoh) {
     $mulaF = $mula ? date('d/m/Y', strtotime($mula)) : '';
     $tamatF = $tamat ? date('d/m/Y', strtotime($tamat)) : '';
@@ -93,6 +266,13 @@ $tarikhLanjutan = formatTarikhTempoh(
     .kv .k { color:#6c757d; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
     .kv .v { font-weight:600; }
     .money { font-variant-numeric: tabular-nums; }
+    .ulk-program-participant-groups { display:grid; gap:12px; max-height:min(52vh, 430px); margin-top:10px; overflow-y:auto; padding-right:4px; }
+    .ulk-program-participant-group { overflow:hidden; border:1px solid #e2e8f0; border-radius:10px; background:#fff; }
+    .ulk-program-participant-group-heading { display:flex; justify-content:space-between; gap:12px; margin:0; padding:10px 12px; border-bottom:1px solid #e2e8f0; background:#f8fafc; color:#1f2937; font-size:12px; font-weight:700; }
+    .ulk-program-participant-group-count { color:#64748b; font-size:11px; font-weight:600; white-space:nowrap; }
+    .ulk-program-participant-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); margin:0; padding:0; list-style:none; }
+    .ulk-program-participant-list li { padding:8px 12px; border-bottom:1px solid #f1f5f9; color:#334155; font-size:12px; line-height:1.4; }
+    .ulk-program-participant-empty { margin:10px 0 0; color:#64748b; font-size:12px; }
   </style>
 </head>
 <body>
@@ -258,6 +438,33 @@ if ($role === 'editor') {
       <div class="kv">
         <div class="k">Catatan</div>
         <div class="v"><?= nl2br(htmlspecialchars($program['catatan'] ?? '-')) ?></div>
+      </div>
+
+      <hr>
+
+      <h6 class="fw-bold mb-2" data-program-participants-heading>Senarai Peserta</h6>
+      <div class="ulk-program-participant-groups" data-program-participants>
+        <?php if (!$canViewUlkParticipants): ?>
+          <p class="ulk-program-participant-empty">Akses senarai peserta tidak tersedia untuk akaun ini.</p>
+        <?php elseif (!$ulkParticipantGroups): ?>
+          <p class="ulk-program-participant-empty">Tiada peserta sepadan dengan program dan Siri/Batch ini.</p>
+        <?php else: ?>
+          <?php foreach ($ulkParticipantGroups as $group): ?>
+            <section class="ulk-program-participant-group">
+              <h6 class="ulk-program-participant-group-heading">
+                <span><?= htmlspecialchars($group['label']) ?></span>
+                <span class="ulk-program-participant-group-count">
+                  <?= count($group['participants']) ?> peserta
+                </span>
+              </h6>
+              <ul class="ulk-program-participant-list">
+                <?php foreach ($group['participants'] as $participantName): ?>
+                  <li><?= htmlspecialchars($participantName) ?></li>
+                <?php endforeach; ?>
+              </ul>
+            </section>
+          <?php endforeach; ?>
+        <?php endif; ?>
       </div>
 
     </div>

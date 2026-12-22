@@ -47,32 +47,32 @@
     ];
     const ulkModalFields = [
         { key: "ulkTahunKelulusanJkb", label: "Tahun Kelulusan JKB", span: 1 },
-        { key: "ulkAgensiLatihan", label: "Agensi Latihan", span: 3 },
+        { key: "ulkAgensiLatihan", label: "Agensi Latihan", span: 2 },
+        { key: "ulkBatch", label: "Batch", span: 1 },
         { key: "ulkTarikhMula", label: "Tarikh Mula", span: 1, type: "date" },
         { key: "ulkTarikhTamat", label: "Tarikh Tamat", span: 1, type: "date" },
         { key: "ulkTempohPengajianBulan", label: "Tempoh Pengajian (Bulan)", span: 1 },
-        { key: "ulkTarikhSuratTawaranKerja", label: "Tarikh Surat Tawaran Kerja", span: 1, type: "date" },
-        { key: "ulkNamaSyarikat", label: "Nama Syarikat", span: 2 },
+        { key: "ulkTarikhSuratTawaranKerja", label: "Tarikh Surat Tawaran Kerja", span: 1, type: "date", newRow: true },
+        { key: "ulkNamaSyarikat", label: "Nama Syarikat", span: 3 },
         { key: "ulkJawatan", label: "Jawatan", span: 2 },
         { key: "ulkGajiDitawarkan", label: "Gaji Ditawarkan", span: 1 },
-        { key: "ulkBatch", label: "Batch", span: 1 },
+        { key: "ulkStatusTerkini", label: "Status Terkini (Ikut Tuntutan Bayaran)", span: 1, type: "select" },
         { key: "ulkPandanganUndangUndang", label: "Pandangan Undang-Undang", span: 4, type: "textarea" },
         { key: "ulkTahunKemasukan", label: "Tahun Kemasukan", span: 1 },
         { key: "ulkTahap", label: "Tahap", span: 1 },
         { key: "ulkTahunTamat", label: "Tahun Tamat", span: 1 },
         { key: "ulkStatusTamat", label: "Status Tamat Belajar (Ikut Tarikh)", span: 1 },
-        { key: "ulkStatusTerkini", label: "Status Terkini (Ikut Tuntutan Bayaran)", span: 1 },
         { key: "ulkAlamat", label: "Alamat", span: 4, type: "textarea" },
-        { key: "ulkLokasiWilayah", label: "Lokasi", span: 1 },
-        { key: "ulkPemantauanAkuJanji", label: "SST & Aku Janji", span: 1, type: "checkbox" },
-        { key: "ulkKetuaKeluargaPenerimaBsh", label: "Ketua Keluarga Penerima BSH", span: 1 },
+        { key: "ulkLokasiWilayah", label: "Lokasi Wilayah", span: 1 },
+        { key: "ulkPemantauanAkuJanji", label: "SST & Aku Janji", span: 1, type: "checkbox", newRow: true },
+        { key: "ulkKetuaKeluargaPenerimaBsh", label: "Ketua Keluarga Penerima BSH", span: 1, newRow: true },
         { key: "ulkEmel", label: "Emel", span: 1 },
         { key: "ulkNoTelPenjaga", label: "No. Tel Penjaga", span: 1 },
-        { key: "ulkJawatanTerkiniTempatBekerja", label: "Jawatan Terkini", span: 2 },
+        { key: "ulkJawatanTerkiniTempatBekerja", label: "Jawatan Terkini", span: 1 },
         { section: "Pemantauan" },
-        { key: "ulkPemantauanJawatan", label: "Tempat Kerja", span: 3 },
-        { key: "ulkPendapatanTerkiniGajiTerkini", label: "Gaji Terkini", span: 3 },
-        { key: "ulkSstBelajarIkutBulanTahun", label: "Bulan/Tahun Kerja", span: 3 }
+        { key: "ulkPemantauanJawatan", label: "Tempat Kerja", span: 2 },
+        { key: "ulkPendapatanTerkiniGajiTerkini", label: "Gaji Terkini", span: 2 },
+        { key: "ulkSstBelajarIkutBulanTahun", label: "Bulan/Tahun Kerja", span: 2 }
     ];
     const suggestionColumns = new Set([
         "ketegori",
@@ -119,6 +119,8 @@
     let redoStack = [];
     let documentEventsBound = false;
     let suggestionState = null;
+    let participantProgramSuggestionState = null;
+    let participantProgramSuggestionsSequence = 0;
     let programsModalRow = null;
     let programsModalCanEdit = false;
     let programsModalOriginals = new Map();
@@ -193,6 +195,9 @@
             if (overlay && overlay.parentElement !== document.body) {
                 document.body.appendChild(overlay);
             }
+        });
+        ["participantAddForm", "participantListProgramsDialog"].forEach(id => {
+            $(id)?.addEventListener("close", closeParticipantProgramSuggestions);
         });
         renderParticipantUlkFields($("participantAddUlkFields"), {}, true, null, true);
         rows = [];
@@ -344,8 +349,16 @@
                 ? event.target.closest("[data-participant-unit]")
                 : null;
             if (!button) return;
+            const unitChanged = selectedParticipantUnit !== button.dataset.participantUnit;
             selectedParticipantUnit = button.dataset.participantUnit;
             participantUnitSelectedByUser = true;
+            if (unitChanged) {
+                delete filters.unit;
+                delete filters.programs;
+                filterMenuBuilt = false;
+                refreshParticipantProgramSuggestions($("participantAddPrograms"));
+            }
+            syncAddUlkSection();
             updateParticipantUnitSelection();
             if (updateParticipantTableColumns()) {
                 buildColumnMenu();
@@ -367,7 +380,7 @@
             if (event.key !== "Escape") return;
             event.preventDefault();
             const dialog = $("participantFilterDialog");
-            if (dialog.querySelector(".custom-select.show")) cleanupFilterDialogSelects(dialog);
+            if (dialog.querySelector(".custom-select.show")) cleanupDialogSelects(dialog);
             else closeFilterDialog();
         });
         $("participantFilterDialog").addEventListener("click", event => {
@@ -472,6 +485,8 @@
             columnWidths = [45, ...columns.map(() => 160), 84];
             rows = result.participants || [];
             rows.forEach((row, index) => rowIndexByRow.set(row, index));
+            refreshParticipantStatusOptions();
+            refreshParticipantProgramSuggestions($("participantAddPrograms"));
             buildColumnMenu();
             applyFilters();
         } catch (error) {
@@ -505,16 +520,17 @@
         const section = $("participantAddUlkSection");
         const statusInput = $("participantAddStatus");
         const statusLabel = $("participantAddForm")?.querySelector('label[for="participantAddStatus"]');
-        if (section) section.hidden = !isUlkUser;
+        const showUlkFields = isUlkUser && selectedParticipantUnit === "ULK";
+        if (section) section.hidden = !showUlkFields;
         if (statusInput) {
-            if (isUlkUser) {
+            if (showUlkFields) {
                 statusInput.dataset.participantUlkField = "ulkStatusBayarIkutTuntutanBayaran";
             } else {
                 delete statusInput.dataset.participantUlkField;
             }
         }
-        if (statusLabel) statusLabel.textContent = isUlkUser ? "Status Bayar Zakat" : "Status";
-        if (!isUlkUser) {
+        if (statusLabel) statusLabel.textContent = showUlkFields ? "Status Bayar Zakat" : "Status";
+        if (!showUlkFields) {
             $("participantAddUlkFields")?.querySelectorAll("[data-participant-ulk-field]")
                 .forEach(input => { input.value = ""; });
         }
@@ -546,6 +562,27 @@
         return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     }
 
+    function populateParticipantSelect(select, key, currentValue = "") {
+        const values = new Set(
+            rows.map(row => String(row[key] ?? "").trim()).filter(Boolean)
+        );
+        if (key === "ulkStatusTerkini") values.add("BEKERJA");
+        if (currentValue) values.add(currentValue);
+        select.replaceChildren(new Option("Pilih status", ""));
+        [...values]
+            .sort((left, right) => left.localeCompare(right, undefined, { sensitivity: "base" }))
+            .forEach(value => select.add(new Option(value, value)));
+        select.value = currentValue;
+    }
+
+    function refreshParticipantStatusOptions() {
+        const select = $("participantAddUlkFields")
+            ?.querySelector('[data-participant-ulk-field="ulkStatusTerkini"]');
+        if (!select) return;
+        populateParticipantSelect(select, "ulkStatusTerkini", select.value);
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
     function renderParticipantUlkFields(container, row, canEdit, onInput, useModalLayout = false) {
         if (!container) return;
         const fields = useModalLayout
@@ -553,7 +590,31 @@
             : ulkColumns
                 .filter(([key]) => key !== "ulkProgram")
                 .map(([key, label]) => ({ key, label, span: 2 }));
-        container.replaceChildren(...fields.map(fieldConfig => {
+        const statusDependentFields = new Set([
+            "ulkTarikhSuratTawaranKerja",
+            "ulkNamaSyarikat",
+            "ulkJawatan",
+            "ulkGajiDitawarkan"
+        ]);
+        const setWorkingStatusWhenDetailsAreComplete = () => {
+            const statusSelect = container.querySelector(
+                '[data-participant-ulk-field="ulkStatusTerkini"]'
+            );
+            const statusValue = String(statusSelect?.value ?? "").trim();
+            if (!statusSelect || (statusValue && statusValue.toUpperCase() !== "PILIH STATUS")) return;
+            const hasAllEmploymentDetails = [...statusDependentFields].every(key => {
+                const value = container.querySelector(`[data-participant-ulk-field="${key}"]`)?.value;
+                return String(value ?? "").trim() !== "";
+            });
+            if (!hasAllEmploymentDetails) return;
+            const workingOption = [...statusSelect.options].find(option =>
+                option.value.trim().toUpperCase() === "BEKERJA"
+            );
+            if (!workingOption) return;
+            statusSelect.value = workingOption.value;
+            statusSelect.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        const renderedFields = fields.map(fieldConfig => {
             if (fieldConfig.section) {
                 const section = document.createElement("h4");
                 section.className = "participant-detail-subsection-title";
@@ -563,14 +624,43 @@
             const { key, label, span, type = "text" } = fieldConfig;
             const field = document.createElement("div");
             field.className = `participant-detail-field participant-detail-field--span-${span}`;
-            if (type === "checkbox") field.classList.add("participant-detail-field--checkbox");
+            if (fieldConfig.newRow) field.classList.add("participant-detail-field--new-row");
+            if (type === "checkbox") {
+                field.classList.add("participant-detail-field--checkbox");
+                if (useModalLayout) field.classList.add("participant-detail-field--checkbox-inline");
+            }
             const name = document.createElement("label");
-            const input = document.createElement(type === "textarea" ? "textarea" : "input");
+            if (type === "checkbox" && useModalLayout && !canEdit) {
+                const checked = isCheckedValue(row[key]);
+                const value = document.createElement("span");
+                value.className = `participant-detail-checkbox-value${checked ? " is-checked" : ""}`;
+                value.setAttribute("role", "img");
+                value.setAttribute("aria-label", checked ? "Ya" : "Tidak");
+                name.textContent = label;
+                if (checked) {
+                    const icon = document.createElement("i");
+                    icon.className = "bi bi-check-lg";
+                    icon.setAttribute("aria-hidden", "true");
+                    value.appendChild(icon);
+                } else {
+                    value.textContent = "—";
+                }
+                field.append(name, value);
+                return field;
+            }
+            const input = document.createElement(
+                type === "textarea" ? "textarea" : type === "select" ? "select" : "input"
+            );
             if (type === "checkbox") input.type = "checkbox";
-            input.className = "form-control participant-detail-input";
+            input.className = type === "checkbox"
+                ? "participant-detail-checkbox-input"
+                : "form-control participant-detail-input";
             input.dataset.participantUlkField = key;
             if (type === "checkbox") {
                 input.checked = isCheckedValue(row[key]);
+                input.disabled = !canEdit;
+            } else if (type === "select") {
+                populateParticipantSelect(input, key, String(row[key] ?? "").trim());
                 input.disabled = !canEdit;
             } else {
                 if (type === "date") input.type = "date";
@@ -583,13 +673,21 @@
             input.setAttribute("aria-label", label);
             name.textContent = label;
             field.append(name, input);
-            if (onInput) {
-                input.addEventListener(type === "checkbox" ? "change" : "input", () =>
-                    onInput(key, type === "checkbox" ? (input.checked ? "TRUE" : "FALSE") : input.value)
-                );
+            const autoUpdatesStatus = useModalLayout && canEdit &&
+                (statusDependentFields.has(key) || key === "ulkStatusTerkini");
+            if (onInput || autoUpdatesStatus) {
+                const eventName = type === "checkbox" || type === "select" || type === "date"
+                    ? "change"
+                    : "input";
+                input.addEventListener(eventName, () => {
+                    onInput?.(key, type === "checkbox" ? (input.checked ? "TRUE" : "FALSE") : input.value);
+                    if (autoUpdatesStatus) setWorkingStatusWhenDetailsAreComplete();
+                });
             }
             return field;
-        }));
+        });
+        container.replaceChildren(...renderedFields);
+        if (useModalLayout && canEdit) setWorkingStatusWhenDetailsAreComplete();
     }
 
     function participantUlkFormValues(container) {
@@ -629,12 +727,12 @@
     function closeFilterDialog() {
         const dialog = $("participantFilterDialog");
         if (!dialog?.open) return;
-        cleanupFilterDialogSelects(dialog);
+        cleanupDialogSelects(dialog);
         if (typeof window.closeBpaCreateDialog === "function") window.closeBpaCreateDialog(dialog);
         else dialog.close();
     }
 
-    function cleanupFilterDialogSelects(dialog) {
+    function cleanupDialogSelects(dialog) {
         dialog.querySelectorAll(".custom-select.show").forEach(wrapper => {
             if (typeof window.closeCustomSelect === "function") window.closeCustomSelect(wrapper);
         });
@@ -675,13 +773,17 @@
 
     function buildFilterMenu() {
         const menu = $("participantFilterMenu");
-        cleanupFilterDialogSelects(menu.closest("dialog"));
+        cleanupDialogSelects(menu.closest("dialog"));
         menu.replaceChildren();
+        const filterRows = selectedParticipantUnit === "BPA"
+            ? rows
+            : rows.filter(row => participantMatchesUnit(row, selectedParticipantUnit));
         columns.forEach(([key, label]) => {
+            if (key === "unit" && selectedParticipantUnit !== "BPA") return;
             const values = new Map();
             let hasEmpty = false;
-            rows.forEach(row => {
-                const valuesForRow = key === "programs" ? row.programs || [] : [row[key]];
+            filterRows.forEach(row => {
+                const valuesForRow = participantFilterValues(row, key);
                 if (!valuesForRow.some(value => String(value ?? "").trim())) hasEmpty = true;
                 valuesForRow.forEach(value => {
                     const text = String(value ?? "").trim();
@@ -719,7 +821,7 @@
             if (query && !participantSearchText(row).includes(query)) return false;
             return Object.entries(filters).every(([key, value]) => {
                 if (!value) return true;
-                const valuesForRow = key === "programs" ? row.programs || [] : [row[key]];
+                const valuesForRow = participantFilterValues(row, key);
                 return value === "__EMPTY__"
                     ? !valuesForRow.some(item => String(item ?? "").trim())
                     : valuesForRow.some(item => String(item ?? "").trim() === value);
@@ -806,6 +908,20 @@
         return unit === "BPA" || participantGroupsForUnit(row, unit).length > 0;
     }
 
+    function participantFilterValues(row, key) {
+        if (selectedParticipantUnit === "BPA") {
+            return key === "programs" ? row.programs || [] : [row[key]];
+        }
+        const groups = participantGroupsForUnit(row, selectedParticipantUnit);
+        if (key === "programs") {
+            return groups.flatMap(group => group.programs || []);
+        }
+        if (key === "unit") {
+            return groups.map(group => group.unit);
+        }
+        return [row[key]];
+    }
+
     function participantSearchText(row) {
         let searchable = searchableTextByRow.get(row);
         if (searchable === undefined) {
@@ -888,16 +1004,21 @@
             const actionButtons = document.createElement("div");
             actionButtons.className = "participant-row-actions";
             const programsButton = document.createElement("button");
+            const canEditParticipant = typeof window.canEditAppPage === "function" &&
+                window.canEditAppPage("participants");
+            const participantActionLabel = canEditParticipant
+                ? "Edit Maklumat Peserta"
+                : "Lihat maklumat peserta";
             programsButton.type = "button";
             programsButton.className = "budget-row-action";
             programsButton.setAttribute(
                 "aria-label",
-                `Lihat maklumat peserta ${row.nama || row.kadPengenalan || ""}`.trim()
+                `${participantActionLabel} ${row.nama || row.kadPengenalan || ""}`.trim()
             );
-            programsButton.title = "Lihat maklumat peserta";
-            programsButton.innerHTML = '<i class="bi bi-three-dots" aria-hidden="true"></i>';
+            programsButton.title = participantActionLabel;
+            programsButton.innerHTML = `<i class="bi ${canEditParticipant ? "bi-pencil" : "bi-three-dots"}" aria-hidden="true"></i>`;
             actionButtons.appendChild(programsButton);
-            if (typeof window.canEditAppPage === "function" && window.canEditAppPage("participants")) {
+            if (canEditParticipant) {
                 const deleteButton = document.createElement("button");
                 deleteButton.type = "button";
                 deleteButton.className = "row-delete-button";
@@ -944,6 +1065,7 @@
         const detailFields = $("participantListParticipantDetails");
         const list = $("participantListPrograms");
         if (!dialog || !title || !subtitle || !sourceHint || !detailFields || !list) return;
+        cleanupDialogSelects(dialog);
 
         const programs = normalizeProgramList(row.programs);
         const programGroups = Array.isArray(row.programGroups) && row.programGroups.length
@@ -957,7 +1079,7 @@
         programsModalRow = row;
         programsModalCanEdit = canEdit;
         programsModalOriginals = new Map();
-        title.textContent = "Maklumat Peserta";
+        title.textContent = canEdit ? "Edit Maklumat Peserta" : "Maklumat Peserta";
         subtitle.textContent = participantDetailsSubtitle(row, programs.length);
         sourceHint.textContent = sourceFiles.length
             ? canEdit
@@ -1002,7 +1124,8 @@
             return field;
         }));
         const ulkSection = $("participantListUlkSection");
-        if (ulkSection) ulkSection.hidden = !isUlkUser;
+        if (ulkSection) ulkSection.hidden =
+            !isUlkUser || selectedParticipantUnit !== "ULK";
         renderParticipantUlkFields(
             $("participantListUlkFields"),
             row,
@@ -1096,10 +1219,197 @@
             );
     }
 
+    function participantProgramsForUnit(unit = selectedParticipantUnit) {
+        const unitCode = String(unit ?? "BPA").trim().toUpperCase() || "BPA";
+        const programs = rows.flatMap(row =>
+            participantGroupsForUnit(row, unitCode).flatMap(group => group.programs || [])
+        );
+        return normalizeProgramList(programs).sort((left, right) =>
+            left.localeCompare(right, undefined, { sensitivity: "base" })
+        );
+    }
+
+    function positionParticipantProgramSuggestions(state) {
+        const bounds = state.input.getBoundingClientRect();
+        const dialog = state.dialog;
+        if (!dialog) {
+            const below = Math.max(0, window.innerHeight - bounds.bottom - 8);
+            const above = Math.max(0, bounds.top - 8);
+            const dropUp = below < 260 && above > below;
+            state.popup.style.left = `${Math.max(0, Math.min(bounds.left, window.innerWidth - bounds.width))}px`;
+            state.popup.style.width = `${bounds.width}px`;
+            state.popup.style.right = "auto";
+            state.popup.style.top = dropUp ? "auto" : `${bounds.bottom + 7}px`;
+            state.popup.style.bottom = dropUp ? `${window.innerHeight - bounds.top + 7}px` : "auto";
+            state.popup.style.maxHeight = `${Math.max(60, Math.min(260, dropUp ? above : below))}px`;
+            return;
+        }
+
+        const dialogBounds = dialog.getBoundingClientRect();
+        const viewportBottom = Math.min(window.innerHeight, dialogBounds.bottom);
+        const viewportTop = Math.max(0, dialogBounds.top);
+        const below = Math.max(0, viewportBottom - bounds.bottom - 8);
+        const above = Math.max(0, bounds.top - viewportTop - 8);
+        const dropUp = below < 260 && above > below;
+        state.popup.style.left = `${bounds.left - dialogBounds.left - dialog.clientLeft}px`;
+        state.popup.style.width = `${bounds.width}px`;
+        state.popup.style.right = "auto";
+        state.popup.style.top = dropUp
+            ? "auto"
+            : `${bounds.bottom + 7 - dialogBounds.top - dialog.clientTop}px`;
+        state.popup.style.bottom = dropUp
+            ? `${dialog.clientHeight - (bounds.top - dialogBounds.top - dialog.clientTop) + 7}px`
+            : "auto";
+        state.popup.style.maxHeight = `${Math.max(60, Math.min(260, dropUp ? above : below))}px`;
+    }
+
+    function closeParticipantProgramSuggestions() {
+        const state = participantProgramSuggestionState;
+        if (!state) return;
+        document.removeEventListener("pointerdown", state.closeOnPointerDown, true);
+        window.removeEventListener("resize", state.reposition);
+        window.removeEventListener("scroll", state.reposition, true);
+        state.dialog?.removeEventListener("scroll", state.reposition, true);
+        state.input.setAttribute("aria-expanded", "false");
+        state.input.removeAttribute("aria-controls");
+        state.popup.remove();
+        participantProgramSuggestionState = null;
+    }
+
+    function renderParticipantProgramSuggestions(state) {
+        const query = state.input.value.trim().toLocaleLowerCase();
+        state.options = participantProgramsForUnit(state.unit).filter(program =>
+            !query || program.toLocaleLowerCase().includes(query)
+        );
+        state.activeIndex = state.options.findIndex(program =>
+            program.toLocaleLowerCase() === query
+        );
+        state.popup.replaceChildren();
+        state.options.forEach((program, index) => {
+            const option = document.createElement("button");
+            option.type = "button";
+            option.className = "custom-select-option";
+            option.setAttribute("role", "option");
+            option.setAttribute("aria-selected", String(index === state.activeIndex));
+            if (index === state.activeIndex) option.classList.add("active");
+            option.textContent = program;
+            option.addEventListener("pointerdown", event => event.preventDefault());
+            option.addEventListener("click", () => {
+                state.input.value = program;
+                state.input.dispatchEvent(new Event("change", { bubbles: true }));
+                closeParticipantProgramSuggestions();
+            });
+            state.popup.appendChild(option);
+        });
+        state.popup.style.display = state.options.length ? "block" : "none";
+        state.input.setAttribute("aria-expanded", String(state.options.length > 0));
+        positionParticipantProgramSuggestions(state);
+    }
+
+    function openParticipantProgramSuggestions(input) {
+        if (participantProgramSuggestionState?.input === input) {
+            renderParticipantProgramSuggestions(participantProgramSuggestionState);
+            return;
+        }
+        closeParticipantProgramSuggestions();
+
+        const dialog = input.closest("dialog");
+        const popup = document.createElement("div");
+        popup.className = dialog
+            ? "custom-select-menu custom-select-menu-portal custom-select-menu-dialog-portal"
+            : "custom-select-menu custom-select-menu-portal";
+        popup.id = `participantProgramSuggestions${++participantProgramSuggestionsSequence}`;
+        popup.setAttribute("role", "listbox");
+        (dialog || document.body).appendChild(popup);
+        input.setAttribute("aria-controls", popup.id);
+        input.setAttribute("aria-expanded", "false");
+        input.setAttribute("aria-autocomplete", "list");
+        input.setAttribute("aria-haspopup", "listbox");
+
+        const state = {
+            input,
+            dialog,
+            popup,
+            unit: input.dataset.programSuggestionUnit,
+            options: [],
+            activeIndex: -1,
+            reposition: null,
+            closeOnPointerDown: null
+        };
+        state.reposition = () => positionParticipantProgramSuggestions(state);
+        state.closeOnPointerDown = event => {
+            if (event.target instanceof Node &&
+                (input.contains(event.target) || popup.contains(event.target))) return;
+            closeParticipantProgramSuggestions();
+        };
+        participantProgramSuggestionState = state;
+        document.addEventListener("pointerdown", state.closeOnPointerDown, true);
+        window.addEventListener("resize", state.reposition);
+        window.addEventListener("scroll", state.reposition, true);
+        dialog?.addEventListener("scroll", state.reposition, true);
+        renderParticipantProgramSuggestions(state);
+    }
+
+    function refreshParticipantProgramSuggestions(list, unit = selectedParticipantUnit) {
+        list?.querySelectorAll("input[data-program-entry]").forEach(input => {
+            input.dataset.programSuggestionUnit = unit;
+            if (participantProgramSuggestionState?.input === input) {
+                participantProgramSuggestionState.unit = unit;
+                renderParticipantProgramSuggestions(participantProgramSuggestionState);
+            }
+        });
+    }
+
+    function bindParticipantProgramSuggestions(input) {
+        input.addEventListener("focus", () => openParticipantProgramSuggestions(input));
+        input.addEventListener("input", () => openParticipantProgramSuggestions(input));
+        input.addEventListener("blur", () => {
+            window.setTimeout(() => {
+                if (participantProgramSuggestionState?.input === input &&
+                    !participantProgramSuggestionState.popup.contains(document.activeElement)) {
+                    closeParticipantProgramSuggestions();
+                }
+            }, 0);
+        });
+        input.addEventListener("keydown", event => {
+            const state = participantProgramSuggestionState;
+            if (state?.input !== input) return;
+            if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                closeParticipantProgramSuggestions();
+                return;
+            }
+            if (["ArrowDown", "ArrowUp"].includes(event.key) && state.options.length) {
+                event.preventDefault();
+                const direction = event.key === "ArrowDown" ? 1 : -1;
+                state.activeIndex = state.activeIndex < 0
+                    ? (direction > 0 ? 0 : state.options.length - 1)
+                    : (state.activeIndex + direction + state.options.length) % state.options.length;
+                state.popup.querySelectorAll(".custom-select-option")
+                    .forEach((option, index) => {
+                        const active = index === state.activeIndex;
+                        option.classList.toggle("active", active);
+                        option.setAttribute("aria-selected", String(active));
+                        if (active) option.scrollIntoView({ block: "nearest" });
+                    });
+                return;
+            }
+            if (event.key === "Enter" && state.activeIndex >= 0) {
+                event.preventDefault();
+                const value = state.options[state.activeIndex];
+                input.value = value;
+                input.dispatchEvent(new Event("change", { bubbles: true }));
+                closeParticipantProgramSuggestions();
+            }
+        });
+    }
+
     function appendParticipantProgramInput(
         value = "",
         originalValue = value,
-        list = $("participantListPrograms")
+        list = $("participantListPrograms"),
+        unit = selectedParticipantUnit
     ) {
         if (!list) return;
         list.querySelector(".participant-programs-empty")?.remove();
@@ -1111,11 +1421,14 @@
         input.type = "text";
         input.className = "form-control participant-program-input";
         input.dataset.programEntry = "true";
+        input.dataset.programSuggestionUnit = unit;
         input.dataset.originalProgram = originalProgram;
         input.dataset.sharedProgramName = normalizeProgramName(originalProgram);
         input.dataset.lastProgramValue = displayedValue;
         input.value = displayedValue;
+        input.autocomplete = "off";
         input.setAttribute("aria-label", "Nama program");
+        bindParticipantProgramSuggestions(input);
 
         const removeButton = document.createElement("button");
         removeButton.type = "button";
@@ -1297,6 +1610,8 @@
         if (!dialog?.open || dialog.classList.contains("is-closing")) return;
 
         programsModalClosePromise = (async () => {
+            closeParticipantProgramSuggestions();
+            cleanupDialogSelects(dialog);
             if (programsModalCanEdit && (hasPendingProgramsDraft() || programsRenamePromptPromise)) {
                 await handlePendingProgramInputChanges();
             }
@@ -2057,7 +2372,11 @@
 
     function closeAddForm() {
         const form = $("participantAddForm");
-        if (form?.open) window.closeBpaCreateDialog(form);
+        if (form?.open) {
+            closeParticipantProgramSuggestions();
+            cleanupDialogSelects(form);
+            window.closeBpaCreateDialog(form);
+        }
     }
 
     async function addRecord() {

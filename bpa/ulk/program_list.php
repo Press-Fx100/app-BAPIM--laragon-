@@ -297,9 +297,9 @@ if ($role === 'editor') {
           <thead>
             <tr>
               <th style="width:60px;">BIL.</th>
+              <th class="col-tahap" style="width:70px;">TAHAP</th>
               <th class="col-program">PROGRAM</th>
               <th style="width:120px;">SIRI/BATCH</th>
-              <th style="width:100px;">TAHAP</th>
               <th style="width:220px;">TARIKH PELAKSANAAN / TEMPOH</th>
               <th style="width:140px;">PERUNTUKAN</th>
               <th style="width:140px;">PERBELANJAAN</th>
@@ -321,6 +321,7 @@ if ($role === 'editor') {
                 ?>
                 <tr>
                   <td class="center"><b><?= $i+1 ?></b></td>
+                  <td class="center col-tahap"><?= htmlspecialchars($r['tahap'] ?? '-') ?></td>
 
                   <td class="col-program">
                     <?= htmlspecialchars($r['nama_program']) ?>
@@ -330,7 +331,6 @@ if ($role === 'editor') {
                   </td>
 
                   <td class="center"><?= htmlspecialchars($r['siri_batch'] ?? '-') ?></td>
-                  <td class="center"><?= htmlspecialchars($r['tahap'] ?? '-') ?></td>
 
                   <td class="center">
                     <?= htmlspecialchars(formatTarikhTempoh(
