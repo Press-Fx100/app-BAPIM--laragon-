@@ -12823,6 +12823,78 @@ body.create-account-document {
     font-weight: 700;
 }
 
+.bpa-create-dialog--unit-program-details .ulk-program-participant-group .table-responsive {
+    padding: 0;
+    border-top: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.bpa-create-dialog--unit-program-details .ulk-program-participant-group-heading {
+    border-bottom: 0 !important;
+}
+
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table {
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    color: var(--text-primary);
+    font-size: 12px;
+}
+
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table thead th {
+    padding: 11px 14px !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--border-color) !important;
+    background: #f3f6ff !important;
+    color: var(--text-secondary) !important;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table tbody td {
+    padding: 10px 14px !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--border-color) !important;
+    background: var(--bg-card) !important;
+    color: var(--text-primary) !important;
+    font-size: 12px;
+}
+
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table tbody tr:hover td {
+    background: #f8faff !important;
+}
+
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table tbody tr:last-child td {
+    border-bottom: 0 !important;
+}
+
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table th:first-child,
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table td:first-child {
+    width: 45%;
+}
+
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table th:nth-child(2),
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table td:nth-child(2),
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table th:last-child,
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table td:last-child {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table th:nth-child(2),
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table td:nth-child(2) {
+    width: 30%;
+}
+
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table th:last-child,
+.bpa-create-dialog--unit-program-details .ulk-program-participant-table td:last-child {
+    width: 25%;
+}
+
 .bpa-create-dialog--unit-program-details .bpa-unit-program-details-content .border.rounded {
     margin-top: 6px;
     padding: 11px 12px !important;

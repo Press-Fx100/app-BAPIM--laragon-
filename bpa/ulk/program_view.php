@@ -149,6 +149,7 @@ if ($canViewUlkParticipants) {
             r.id,
             r.nama,
             r.kad_pengenalan,
+            r.telefon,
             r.program AS participant_program,
             d.program AS ulk_program,
             d.batch
@@ -216,7 +217,11 @@ if ($canViewUlkParticipants) {
                 'participants' => [],
             ];
         }
-        $ulkParticipantGroups[$groupKey]['participants'][] = $participantName;
+        $ulkParticipantGroups[$groupKey]['participants'][] = [
+            'nama' => $participantName,
+            'kad_pengenalan' => trim((string)($participant['kad_pengenalan'] ?? '')),
+            'telefon' => trim((string)($participant['telefon'] ?? '')),
+        ];
     }
 
     uasort(
@@ -225,7 +230,11 @@ if ($canViewUlkParticipants) {
             strnatcasecmp($left['label'], $right['label'])
     );
     foreach ($ulkParticipantGroups as &$group) {
-        usort($group['participants'], 'strnatcasecmp');
+        usort(
+            $group['participants'],
+            static fn(array $left, array $right): int =>
+                strnatcasecmp($left['nama'], $right['nama'])
+        );
     }
     unset($group);
 }
@@ -270,8 +279,8 @@ $tarikhLanjutan = formatTarikhTempoh(
     .ulk-program-participant-group { overflow:hidden; border:1px solid #e2e8f0; border-radius:10px; background:#fff; }
     .ulk-program-participant-group-heading { display:flex; justify-content:space-between; gap:12px; margin:0; padding:10px 12px; border-bottom:1px solid #e2e8f0; background:#f8fafc; color:#1f2937; font-size:12px; font-weight:700; }
     .ulk-program-participant-group-count { color:#64748b; font-size:11px; font-weight:600; white-space:nowrap; }
-    .ulk-program-participant-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); margin:0; padding:0; list-style:none; }
-    .ulk-program-participant-list li { padding:8px 12px; border-bottom:1px solid #f1f5f9; color:#334155; font-size:12px; line-height:1.4; }
+    .ulk-program-participant-table { width:100%; margin:0; font-size:12px; }
+    .ulk-program-participant-table th { white-space:nowrap; }
     .ulk-program-participant-empty { margin:10px 0 0; color:#64748b; font-size:12px; }
   </style>
 </head>
@@ -457,11 +466,26 @@ if ($role === 'editor') {
                   <?= count($group['participants']) ?> peserta
                 </span>
               </h6>
-              <ul class="ulk-program-participant-list">
-                <?php foreach ($group['participants'] as $participantName): ?>
-                  <li><?= htmlspecialchars($participantName) ?></li>
-                <?php endforeach; ?>
-              </ul>
+              <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 ulk-program-participant-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Nama</th>
+                      <th scope="col">Kad Pengenalan</th>
+                      <th scope="col">Telefon</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <?php foreach ($group['participants'] as $participant): ?>
+                      <tr>
+                        <td><?= htmlspecialchars($participant['nama'] ?: '-') ?></td>
+                        <td><?= htmlspecialchars($participant['kad_pengenalan'] ?: '-') ?></td>
+                        <td><?= htmlspecialchars($participant['telefon'] ?: '-') ?></td>
+                      </tr>
+                    <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
             </section>
           <?php endforeach; ?>
         <?php endif; ?>
