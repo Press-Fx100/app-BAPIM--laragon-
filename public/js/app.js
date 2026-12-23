@@ -928,6 +928,14 @@ function refreshBpaDashboardCharts(root = pageContent, { animate = false } = {})
     });
 }
 
+function destroyBpaDashboardCharts(root) {
+    if (!window.Chart || !root) return;
+
+    root.querySelectorAll("canvas").forEach(canvas => {
+        window.Chart.getChart(canvas)?.destroy();
+    });
+}
+
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
         refreshBpaDashboardCharts();
@@ -3823,7 +3831,7 @@ function getBpaDashboardYearSections(root) {
         .filter(Boolean);
 }
 
-function animateDashboardEntryElements(elements) {
+function animateDashboardEntryElements(elements, { paused = false } = {}) {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const orderedElements = [...new Set(elements)]
         .filter(element => element?.getClientRects().length > 0)
@@ -3836,39 +3844,43 @@ function animateDashboardEntryElements(elements) {
                 : firstRect.left - secondRect.left;
         });
 
-    orderedElements
-        .forEach((element, index) => {
-            const isChartCard = element.matches(".chart-card, .bpa-unit-combined-chart-card");
-            const useReducedMotion = reducedMotion && !isChartCard;
-            const animation = element.animate(
-                [
-                    { opacity: 0, transform: "translateY(12px)" },
-                    { opacity: 1, transform: "translateY(0)" }
-                ],
-                {
-                    duration: useReducedMotion ? 180 : 350,
-                    delay: index * 40,
-                    easing: "cubic-bezier(.2, .75, .25, 1)",
-                    fill: "both"
-                }
-            );
-            animation.addEventListener("finish", () => animation.cancel(), { once: true });
-        });
+    return orderedElements.map((element, index) => {
+        const isChartCard = element.matches(".chart-card, .bpa-unit-combined-chart-card");
+        const useReducedMotion = reducedMotion && !isChartCard;
+        const animation = element.animate(
+            [
+                { opacity: 0, transform: "translateY(12px)" },
+                { opacity: 1, transform: "translateY(0)" }
+            ],
+            {
+                duration: useReducedMotion ? 180 : 350,
+                delay: element.matches(".bpa-unit-combined-chart-card")
+                    ? 0
+                    : index * 40,
+                easing: "cubic-bezier(.2, .75, .25, 1)",
+                fill: "both"
+            }
+        );
+        if (paused) animation.pause();
+        animation.addEventListener("finish", () => animation.cancel(), { once: true });
+        return animation;
+    });
 }
 
 function animateBpaDashboardParticipantCards(
     root,
-    { includeDashboardCards = false } = {}
+    { includeDashboardCards = false, paused = false } = {}
 ) {
     const participantPage = root.querySelector(
         '[data-bpa-unit-dashboard-page="peserta"]'
     );
-    if (!participantPage) return;
+    if (!participantPage) return [];
 
-    animateDashboardEntryElements(
+    return animateDashboardEntryElements(
         participantPage.querySelectorAll(includeDashboardCards
             ? ".bpa-unit-combined-chart-card, .card, .chart-card, .dashboard-legend-card"
-            : ".bpa-unit-combined-chart-card, .chart-card, .dashboard-legend-card")
+            : ".bpa-unit-combined-chart-card, .chart-card, .dashboard-legend-card"),
+        { paused }
     );
 }
 
@@ -3973,10 +3985,11 @@ function animateBpaDashboardEntry(
         includeSelector = true,
         includeDashboardCards = true,
         kpiStartValues,
-        smoothMissingKpiValues = false
+        smoothMissingKpiValues = false,
+        paused = false
     } = {}
 ) {
-    if (!root?.classList.contains("bpa-dashboard-content")) return;
+    if (!root?.classList.contains("bpa-dashboard-content")) return [];
 
     const toolbar = root.parentElement?.querySelector(":scope > .bpa-dashboard-selector");
     const visibleElements = elements =>
@@ -4022,7 +4035,7 @@ function animateBpaDashboardEntry(
         );
     }
 
-    animateDashboardEntryElements(targets);
+    return animateDashboardEntryElements(targets, { paused });
 }
 
 function animatePageEntry(root) {
@@ -4057,6 +4070,7 @@ function animatePageEntry(root) {
         ".stat-card",
         ".kpi-card",
         ".chart-card",
+        ".bpa-unit-combined-chart-card",
         ".table-card",
         ".table-wrapper"
     ].join(", ");
@@ -4105,7 +4119,7 @@ function animatePageEntry(root) {
             ],
             {
                 duration: reducedMotion ? 180 : 350,
-                delay: index * 35,
+                delay: element.matches(".bpa-unit-combined-chart-card") ? 0 : index * 35,
                 easing: "cubic-bezier(.2, .75, .25, 1)",
                 fill: "both"
             }
@@ -6024,12 +6038,6 @@ async function notifyPageLoaded() {
 
 async function navigateTo(url, replace = false) {
     const target = new URL(url, window.location.origin);
-    const targetAppPath = appPathname(target.pathname);
-    if (targetAppPath !== "/bpa/dashboard") {
-        bpaDashboardCache?.clear();
-    } else if (!target.searchParams.has("tahun")) {
-        bpaDashboardCache?.clear();
-    }
     if (
         window.APP_BASE_PATH &&
         target.origin === window.location.origin &&
@@ -6147,6 +6155,7 @@ async function navigateTo(url, replace = false) {
         !animateBpaDashboardOnEntry &&
         !animateUnitDashboardOnEntry;
     let pageEntryHidden = false;
+    let pageEntryAnimations = [];
 
     if (leaveConfirmationPending) return;
 
@@ -6159,6 +6168,22 @@ async function navigateTo(url, replace = false) {
         if (typeof window.resetTableState === "function") window.resetTableState();
     }
 
+    if (
+        targetPathname === "/bpa/dashboard" &&
+        displayedPagePath === "/bpa/dashboard" &&
+        !dashboardUnitChanged &&
+        !target.searchParams.has("tahun")
+    ) {
+        animatePageEntry(pageContent);
+        return;
+    }
+
+    if (targetPathname !== "/bpa/dashboard") {
+        bpaDashboardCache?.clear();
+    } else if (!target.searchParams.has("tahun")) {
+        bpaDashboardCache?.clear();
+    }
+
     initialPageTasks = [];
     pageLoadTasks = [];
     if (suppressPageEntryAnimations) {
@@ -6169,6 +6194,9 @@ async function navigateTo(url, replace = false) {
         let parsedPage = null;
         if (targetPathname === "/" && dashboardNode) {
             await replacePageContent(() => {
+                if (displayedPagePath === "/bpa/dashboard") {
+                    destroyBpaDashboardCharts(pageContent);
+                }
                 removeBpaPageStyles();
                 pageContent.replaceChildren(dashboardNode);
                 if (pageChanged) resetPageContentScroll();
@@ -6240,6 +6268,9 @@ async function navigateTo(url, replace = false) {
             } else if (!isBpaPage) {
                 removeBpaPageStyles();
             }
+            if (displayedPagePath === "/bpa/dashboard") {
+                destroyBpaDashboardCharts(pageContent);
+            }
             pageContent.innerHTML = markup;
             if (pageChanged) resetPageContentScroll();
         });
@@ -6261,21 +6292,24 @@ async function navigateTo(url, replace = false) {
             pageContent.style.removeProperty("visibility");
             pageEntryHidden = false;
         }
-
         await notifyPageLoaded();
         if (animateUnitDashboardOnEntry) {
+            await nextFrame();
+            await nextFrame();
             if (targetDashboardUnit !== "UPP") {
                 const root = pageContent?.querySelector(".bpa-shell-page");
                 if (!root) {
                     throw new Error("Kandungan papan pemuka unit tiada selepas pemuatan halaman.");
                 }
-                animateBpaDashboardParticipantCards(root, {
-                    includeDashboardCards: true
-                });
-                animateBpaDashboardEntry(root, {
+                pageEntryAnimations.push(...animateBpaDashboardParticipantCards(root, {
+                    includeDashboardCards: true,
+                    paused: true
+                }));
+                pageEntryAnimations.push(...animateBpaDashboardEntry(root, {
                     includeSelector: false,
-                    includeDashboardCards: false
-                });
+                    includeDashboardCards: false,
+                    paused: true
+                }));
             }
             pageContent?.style.removeProperty("visibility");
             pageEntryHidden = false;
@@ -6286,6 +6320,11 @@ async function navigateTo(url, replace = false) {
             pageEntryHidden = false;
         }
         await finishPageLoading();
+        if (pageEntryAnimations.length) {
+            document.body.classList.remove("app-sidebar-page-navigation");
+            await nextFrame();
+            pageEntryAnimations.forEach(animation => animation.play());
+        }
     } catch (error) {
         await finishPageLoading();
         throw error;

@@ -188,10 +188,29 @@
         saveBadgeTimer = setTimeout(() => badge.classList.remove("is-visible"), 1800);
     }
 
-    function initialize() {
+    function waitForCurrentUser() {
+        if (window.appCurrentUser) return Promise.resolve();
+        return new Promise(resolve => {
+            const handlePermissionsUpdated = () => {
+                if (!window.appCurrentUser) return;
+                document.removeEventListener(
+                    "app:permissions-updated",
+                    handlePermissionsUpdated
+                );
+                resolve();
+            };
+            document.addEventListener(
+                "app:permissions-updated",
+                handlePermissionsUpdated
+            );
+        });
+    }
+
+    async function initialize() {
         const body = $("participantTableBody");
         if (!body || body.dataset.ready === "true") return;
         body.dataset.ready = "true";
+        await waitForCurrentUser();
         participantUnitSelectedByUser = false;
         ["participantAddForm", "participantListProgramsDialog", "participantFilterDialog"].forEach(id => {
             const overlay = $(id);
