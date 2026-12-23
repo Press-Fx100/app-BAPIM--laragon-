@@ -2738,6 +2738,20 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         if ($dashboardUnitScope === []) {
             jsonResponse(['success' => false, 'error' => 'You do not have permission to view participant records.'], 403);
         }
+        $requestedUnit = strtoupper(trim((string)($_GET['unit'] ?? '')));
+        if ($requestedUnit !== '' && !in_array(
+            $requestedUnit,
+            ['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'],
+            true
+        )) {
+            jsonResponse(['success' => false, 'error' => 'Invalid participant unit.'], 422);
+        }
+        if ($requestedUnit !== '' && $requestedUnit !== 'BPA') {
+            if ($dashboardUnitScope !== null && !in_array($requestedUnit, $dashboardUnitScope, true)) {
+                jsonResponse(['success' => false, 'error' => 'You do not have permission to view participant records for this unit.'], 403);
+            }
+            $dashboardUnitScope = [$requestedUnit];
+        }
         $isUlkUser = strtoupper(trim((string)($user['unit'] ?? ''))) === 'ULK';
         $ulkApiFields = $isUlkUser ? participantUlkDetailApiFields() : [];
         $ulkSelect = '';

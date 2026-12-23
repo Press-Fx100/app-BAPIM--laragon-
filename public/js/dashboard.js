@@ -429,7 +429,7 @@ window.initializeUnitDashboardParticipantCharts = async (
             throw new Error("Data peserta program tidak sah.");
         }
 
-        ulkParticipantRecords = payload.participants;
+        ulkParticipantRecords = filterUlkParticipantRecords(payload.participants);
         participantRows = mapParticipantDashboardRows(payload.participants);
         participantRowsLoaded = true;
         participantRowsVersion += 1;
@@ -1819,6 +1819,14 @@ function mapParticipantDashboardRows(participants) {
     ]);
 }
 
+function filterUlkParticipantRecords(participants) {
+    return participants.filter(participant =>
+        String(participant.unit ?? "")
+            .split(",")
+            .some(unit => unit.trim().toLocaleUpperCase() === "ULK")
+    );
+}
+
 async function loadCombinedRecipientData(
     animateCharts = false,
     skipChartUpdate = false,
@@ -1887,7 +1895,7 @@ async function loadCombinedRecipientData(
         }
         if (participantPayload) {
             participantRows = mapParticipantDashboardRows(participants);
-            ulkParticipantRecords = participants;
+            ulkParticipantRecords = filterUlkParticipantRecords(participants);
             participantRowsLoaded = true;
             participantRowsVersion += 1;
         }
@@ -2739,6 +2747,15 @@ function startUlkParticipantChartEntrance(chart) {
     chart.update();
 }
 
+const ulkParticipantChartEntranceVisibilityPlugin = {
+    id: "ulkParticipantChartEntranceVisibility",
+    afterDraw(chart) {
+        if (!ulkParticipantChartsAnimated.has(chart)) return;
+        chart.canvas.closest(".bpa-ulk-additional-chart-card")
+            ?.classList.remove("bpa-ulk-chart-pending");
+    }
+};
+
 function observeUlkParticipantChartEntrance(chart) {
     const card = chart.canvas.closest(".bpa-ulk-additional-chart-card");
     if (
@@ -3035,6 +3052,17 @@ function renderUlkParticipantCharts() {
 
         const chartAnimation = { ...(options.animation || { duration: 500 }) };
         options.animation = { ...chartAnimation, duration: 0 };
+        canvas.closest(".bpa-ulk-additional-chart-card")
+            ?.classList.add("bpa-ulk-chart-pending");
+        const chartPlugins = isPie
+            ? [dashboardChartTooltipPlugin]
+            : isBar
+                ? [
+                    ...(!isHorizontal ? [barHoverLiftPlugin] : []),
+                    dashboardChartTooltipPlugin
+                ]
+                : [];
+        chartPlugins.push(ulkParticipantChartEntranceVisibilityPlugin);
         const chart = new window.Chart(canvas, {
             type: definition.type,
             data: { labels, datasets: [dataset] },
@@ -3042,14 +3070,7 @@ function renderUlkParticipantCharts() {
                 ...options,
                 ...(definition.indexAxis ? { indexAxis: definition.indexAxis } : {})
             },
-            plugins: isPie
-                ? [dashboardChartTooltipPlugin]
-                : isBar
-                    ? [
-                        ...(!isHorizontal ? [barHoverLiftPlugin] : []),
-                        dashboardChartTooltipPlugin
-                    ]
-                    : []
+            plugins: chartPlugins
         });
         ulkParticipantChartEntranceAnimations.set(chart, chartAnimation);
         observeUlkParticipantChartEntrance(chart);

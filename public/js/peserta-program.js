@@ -97,6 +97,8 @@
     const $ = id => document.getElementById(id);
     let rows = [];
     let filteredRows = [];
+    let participantLoadSequence = 0;
+    let datasetOptionsPromise = null;
     let selectedParticipantUnit = "BPA";
     let participantUnitSelectedByUser = false;
     const searchableTextByRow = new WeakMap();
@@ -382,7 +384,17 @@
                 filterMenuBuilt = false;
             }
             currentPage = 1;
-            applyFilters();
+            if (unitChanged) {
+                $("participantLoading").textContent = "Memuatkan peserta...";
+                $("participantLoading").style.display = "";
+                $("participantLoading").classList.remove("recipient-participant-data-error");
+                $("participantEmpty").style.display = "none";
+                $("participantTableWrapper").style.display = "none";
+                $("participantNoResults").style.display = "none";
+                load();
+            } else {
+                applyFilters();
+            }
         });
         $("participantColumnButton").addEventListener("click", event => toggleMenu(event, "participantColumnMenu", "participantFilterMenu"));
         $("participantFilterButton").addEventListener("click", openFilterDialog);
@@ -474,26 +486,34 @@
     });
 
     async function load() {
+        const requestSequence = ++participantLoadSequence;
+        const requestedUnit = selectedParticipantUnit;
         filterMenuBuilt = false;
-        loadDatasetOptions().catch(error => {
-            console.error(error);
-            const loading = $("participantLoading");
-            if (loading) {
-                loading.textContent = "Gagal mendapatkan fail sumber.";
-                loading.classList.add("recipient-participant-data-error");
-            }
-        });
+        $("participantLoading").classList.remove("recipient-participant-data-error");
+        loadDatasetOptionsOnce();
         try {
-            const response = await fetch("/api/peserta-program");
+            const params = new URLSearchParams();
+            if (requestedUnit !== "BPA") params.set("unit", requestedUnit);
+            const query = params.toString();
+            const response = await fetch(
+                `/api/peserta-program${query ? `?${query}` : ""}`
+            );
             if (!response.ok) throw new Error("Gagal memuatkan peserta.");
             const result = await response.json();
+            if (requestSequence !== participantLoadSequence) return;
+
             isUlkUser = result.isUlkUser === true;
             if (!participantUnitSelectedByUser) {
                 const userUnit = String(window.appCurrentUser?.unit ?? "").toUpperCase();
-                selectedParticipantUnit = $("participantUnitSelector")
+                const defaultUnit = $("participantUnitSelector")
                     .querySelector(`[data-participant-unit="${userUnit}"]`)
                     ? userUnit
                     : isUlkUser ? "ULK" : "BPA";
+                if (selectedParticipantUnit !== defaultUnit) {
+                    selectedParticipantUnit = defaultUnit;
+                    updateParticipantUnitSelection();
+                    return load();
+                }
                 updateParticipantUnitSelection();
             }
             updateParticipantTableColumns();
@@ -507,11 +527,25 @@
             buildColumnMenu();
             applyFilters();
         } catch (error) {
+            if (requestSequence !== participantLoadSequence) return;
             console.error(error);
             const loading = $("participantLoading");
             loading.textContent = "Gagal memuatkan peserta.";
             loading.classList.add("recipient-participant-data-error");
         }
+    }
+
+    function loadDatasetOptionsOnce() {
+        if (datasetOptionsPromise) return;
+        datasetOptionsPromise = loadDatasetOptions().catch(error => {
+            datasetOptionsPromise = null;
+            console.error(error);
+            const loading = $("participantLoading");
+            if (loading) {
+                loading.textContent = "Gagal mendapatkan fail sumber.";
+                loading.classList.add("recipient-participant-data-error");
+            }
+        });
     }
 
     async function loadDatasetOptions() {

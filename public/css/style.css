@@ -1912,6 +1912,11 @@
     flex-direction: column;
 }
 
+.bpa-ulk-additional-chart-card.bpa-ulk-chart-pending .bpa-ulk-chart-wrapper,
+.bpa-ulk-additional-chart-card.bpa-ulk-chart-pending .bpa-ulk-chart-legend {
+    visibility: hidden;
+}
+
 .bpa-ulk-status-chart-card {
     grid-column: span 4;
 }
