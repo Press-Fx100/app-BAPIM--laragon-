@@ -23,6 +23,8 @@ let participantRows = [];
 let dashboardRowsLoaded = false;
 let participantRowsLoaded = false;
 let ulkParticipantRecords = [];
+let ulkParticipantStartYearByIdentity = new Map();
+let ulkParticipantBatchByIdentity = new Map();
 let ulkParticipantChartEntranceObserver = null;
 const ulkParticipantChartEntranceAnimations = new WeakMap();
 const ulkParticipantChartsScheduled = new WeakSet();
@@ -429,7 +431,7 @@ window.initializeUnitDashboardParticipantCharts = async (
             throw new Error("Data peserta program tidak sah.");
         }
 
-        ulkParticipantRecords = filterUlkParticipantRecords(payload.participants);
+        setUlkParticipantRecords(payload.participants);
         participantRows = mapParticipantDashboardRows(payload.participants);
         participantRowsLoaded = true;
         participantRowsVersion += 1;
@@ -732,17 +734,19 @@ function updateParticipantFilterStatCards(animate = true, animateUnitChange = fa
                 ? units.length === 0
                 : units.includes(selectedParticipantUnit));
         if (!matchesUnit) return;
+        if (!participantMatchesYearFilter(row)) return;
 
         const programs = [...new Set(
             String(row[4] ?? "")
                 .split(",")
                 .map(program => program.trim())
-                .filter(program => program && (
-                    !selectedParticipantYear ||
-                    getProgramYear(program) === selectedParticipantYear
-                ))
+                .filter(program => program && participantMatchesYearFilter(row, program))
         )];
-        if (selectedParticipantYear && !programs.length) return;
+        if (
+            selectedParticipantYear &&
+            selectedParticipantUnit !== "ULK" &&
+            !programs.length
+        ) return;
 
         participantCount += 1;
         if (programs.length > 1) multiProgramCount += 1;
@@ -1266,9 +1270,15 @@ function handleChartEntrySelection(entry, columnIndex) {
         if (!participantProgramDrilldown) {
             participantProgramDrilldown = {
                 key: entry[2],
-                label: value
+                label: value,
+                programFilter: entry[3] || value
             };
             window.requestAnimationFrame(() => updateCharts(false, true));
+        } else if (selectedParticipantUnit === "ULK") {
+            openUlkProgramBatchFilter(
+                participantProgramDrilldown.programFilter,
+                entry[3]
+            );
         } else {
             openChartFilter(columnIndex, entry[3]);
         }
@@ -1827,6 +1837,75 @@ function filterUlkParticipantRecords(participants) {
     );
 }
 
+function getUlkParticipantStartYear(participant) {
+    const value = String(participant.ulkTarikhMula ?? "").trim();
+    let year;
+    let month;
+    let day;
+    let match = value.match(/^(\d{1,2})[/-](\d{1,2})[/-]((?:19|20|21)\d{2})$/);
+    if (match) {
+        day = Number(match[1]);
+        month = Number(match[2]);
+        year = Number(match[3]);
+    } else {
+        match = value.match(/^((?:19|20|21)\d{2})-(\d{1,2})-(\d{1,2})$/);
+        if (!match) return "";
+        year = Number(match[1]);
+        month = Number(match[2]);
+        day = Number(match[3]);
+    }
+
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day
+    ) {
+        return "";
+    }
+    return String(year);
+}
+
+function setUlkParticipantRecords(participants) {
+    ulkParticipantRecords = filterUlkParticipantRecords(participants);
+    ulkParticipantStartYearByIdentity = new Map();
+    ulkParticipantBatchByIdentity = new Map();
+    ulkParticipantRecords.forEach(participant => {
+        const identity = String(participant.kadPengenalan ?? "").trim();
+        const year = getUlkParticipantStartYear(participant);
+        const batch = String(participant.ulkBatch ?? "").trim();
+        if (identity && year) {
+            ulkParticipantStartYearByIdentity.set(identity, year);
+        }
+        if (identity) {
+            ulkParticipantBatchByIdentity.set(identity, batch);
+        }
+    });
+}
+
+function getParticipantRowStartYear(row) {
+    return ulkParticipantStartYearByIdentity.get(
+        String(row[1] ?? "").trim()
+    ) || "";
+}
+
+function getUlkParticipantBatch(identity) {
+    return ulkParticipantBatchByIdentity.get(String(identity ?? "").trim()) || "";
+}
+
+function participantMatchesYearFilter(row, program) {
+    if (!selectedParticipantYear) return true;
+    if (selectedParticipantUnit === "ULK") {
+        return getParticipantRowStartYear(row) === selectedParticipantYear;
+    }
+    if (program === undefined) {
+        return String(row[4] ?? "")
+            .split(",")
+            .some(value => getProgramYear(value.trim()) === selectedParticipantYear);
+    }
+    return getProgramYear(program) === selectedParticipantYear;
+}
+
 async function loadCombinedRecipientData(
     animateCharts = false,
     skipChartUpdate = false,
@@ -1842,6 +1921,7 @@ async function loadCombinedRecipientData(
         updateParticipantFilterStatCards(false);
         if (participantOnly) {
             currentUserUnit = "UPP";
+            selectedParticipantUnit = "UPP";
         } else {
             const currentUserResponse = await fetch("/api/auth/me", { cache: "no-store" });
             if (!currentUserResponse.ok) {
@@ -1851,7 +1931,7 @@ async function loadCombinedRecipientData(
             currentUserUnit = String(currentUserPayload.unit ?? "").trim().toUpperCase();
         }
 
-        if (!participantUnitDefaultInitialized && currentUserUnit) {
+        if (!participantOnly && !participantUnitDefaultInitialized && currentUserUnit) {
             selectedParticipantUnit = currentUserUnit;
         }
         updateParticipantFilterStatCards(false);
@@ -1895,7 +1975,7 @@ async function loadCombinedRecipientData(
         }
         if (participantPayload) {
             participantRows = mapParticipantDashboardRows(participants);
-            ulkParticipantRecords = filterUlkParticipantRecords(participants);
+            setUlkParticipantRecords(participants);
             participantRowsLoaded = true;
             participantRowsVersion += 1;
         }
@@ -2344,7 +2424,7 @@ function getCategoryCounts(columnIndex) {
             ? rawValue
                 .split(",")
                 .map(value => value.trim())
-                .filter(program => !selectedParticipantYear || getProgramYear(program) === selectedParticipantYear)
+                .filter(program => participantMatchesYearFilter(row, program))
             : rawValue
                 .split(",")
                 .map(
@@ -2397,6 +2477,14 @@ function getProgramYear(program) {
 function getUnitParticipantDashboardYears(unit) {
     const selectedUnit = String(unit || "").trim().toUpperCase();
     const years = new Set();
+    if (selectedUnit === "ULK") {
+        ulkParticipantRecords.forEach(participant => {
+            const year = getUlkParticipantStartYear(participant);
+            if (year) years.add(year);
+        });
+        return [...years].sort((a, b) => Number(b) - Number(a));
+    }
+
     participantRows.forEach(row => {
         const rowUnits = String(row[5] ?? "")
             .split(",")
@@ -2429,6 +2517,12 @@ function populateParticipantYearOptions() {
                 ? rowUnits.length === 0
                 : rowUnits.includes(selectedParticipantUnit));
         if (!matchesUnit) return;
+
+        if (selectedParticipantUnit === "ULK") {
+            const year = getParticipantRowStartYear(row);
+            if (year) years.add(year);
+            return;
+        }
 
         String(row[4] ?? "")
             .split(",")
@@ -2565,10 +2659,7 @@ function getParticipantProgramChartEntries(columnIndex, includeAllGroups = false
             String(row[columnIndex] ?? "")
                 .split(",")
                 .map(value => value.trim())
-                .filter(program => program && (
-                    !selectedParticipantYear ||
-                    getProgramYear(program) === selectedParticipantYear
-                ))
+                .filter(program => program && participantMatchesYearFilter(row, program))
         );
         const participant = String(row[1] ?? "");
         categories.forEach(program => {
@@ -2621,14 +2712,51 @@ function getParticipantProgramChartEntries(columnIndex, includeAllGroups = false
     let entries;
     if (participantProgramDrilldown && !includeAllGroups) {
         const group = groups.get(participantProgramDrilldown.key);
-        entries = !group ? [] : [...group.variants.values()]
-            .map(variant => [
-                variant.label,
-                variant.participants.size,
-                group.label,
-                variant.filterValue
-            ])
-            .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
+        if (!group) {
+            entries = [];
+        } else if (selectedParticipantUnit === "ULK") {
+            const batches = new Map();
+            group.participants.forEach(identity => {
+                const batch = getUlkParticipantBatch(identity);
+                const isUnspecified = !batch || ["-", "N/A", "TIADA"].includes(
+                    batch.toLocaleUpperCase()
+                );
+                const label = isUnspecified
+                    ? "Siri/Batch tidak dinyatakan"
+                    : batch;
+                const batchKey = isUnspecified ? "__EMPTY__" : batch.toLocaleUpperCase();
+                if (!batches.has(batchKey)) {
+                    batches.set(batchKey, {
+                        label,
+                        filterValue: isUnspecified ? "__EMPTY__" : batch,
+                        participants: new Set()
+                    });
+                }
+                batches.get(batchKey).participants.add(identity);
+            });
+            entries = [...batches.values()]
+                .map(batch => [
+                    batch.label,
+                    batch.participants.size,
+                    group.label,
+                    batch.filterValue
+                ])
+                .sort((left, right) =>
+                    right[1] - left[1] ||
+                    left[0].localeCompare(right[0], undefined, { numeric: true })
+                );
+        } else {
+            entries = [...group.variants.values()]
+                .map(variant => [
+                    variant.label,
+                    variant.participants.size,
+                    group.label,
+                    variant.filterValue
+                ])
+                .sort((left, right) =>
+                    right[1] - left[1] || left[0].localeCompare(right[0])
+                );
+        }
     } else {
         entries = [...groups.entries()]
             .map(([key, group]) => [
@@ -2636,13 +2764,28 @@ function getParticipantProgramChartEntries(columnIndex, includeAllGroups = false
                     ? group.variants.values().next().value.label
                     : group.label,
                 group.participants.size,
-                key
+                key,
+                [...group.variants.values()]
+                    .sort((left, right) => right.participants.size - left.participants.size)[0]
+                    ?.filterValue
             ])
             .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
     }
     participantChartEntriesCacheKey = cacheKey;
     participantChartEntriesCache = entries;
     return entries;
+}
+
+function openUlkProgramBatchFilter(program, batch) {
+    if (!program || batch === undefined) return;
+    const params = new URLSearchParams({
+        unit: "ULK",
+        program,
+        ulkBatch: batch
+    });
+    window.dispatchEvent(new CustomEvent("app:navigate", {
+        detail: { url: `/peserta-program?${params.toString()}` }
+    }));
 }
 
 function chartColors(labels, mode = dashboardMode) {
@@ -3783,8 +3926,12 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
                 : "Bilangan Peserta Mengikut Program",
             barDescription,
             isProgramDrilldown
-                ? "Pilih program mengikut tahun untuk melihat peserta."
-                : "Program dengan nama yang sama digabungkan. Pilih program untuk melihat pecahan mengikut tahun."
+                ? selectedParticipantUnit === "ULK"
+                    ? "Pecahan peserta mengikut Siri/Batch bagi program dipilih."
+                    : "Pilih program mengikut tahun untuk melihat peserta."
+                : selectedParticipantUnit === "ULK"
+                    ? "Program dengan nama yang sama digabungkan. Pilih program untuk melihat pecahan mengikut Siri/Batch."
+                    : "Program dengan nama yang sama digabungkan. Pilih program untuk melihat pecahan mengikut tahun."
         );
         if (backButton) backButton.hidden = !shouldShowBackButton;
     } else if (backButton) {
@@ -4089,9 +4236,7 @@ function updateUnitBarChartCountBadge(title, forceAnimation = false) {
         } else {
             const selectedYear = selectedParticipantYear;
             value = getParticipantUnitFilteredRows()
-                .filter(row => !selectedYear || String(row[4] ?? "")
-                    .split(",")
-                    .some(program => getProgramYear(program.trim()) === selectedYear))
+                .filter(row => !selectedYear || participantMatchesYearFilter(row))
                 .length
                 .toLocaleString();
         }
@@ -4102,6 +4247,18 @@ function updateUnitBarChartCountBadge(title, forceAnimation = false) {
 
     const label = isParticipants ? "peserta" : "penerima";
     const badgeValue = `${value} ${label}`;
+    if (isParticipants && value === "0") {
+        const frame = statNumberAnimationFrames.get(badge);
+        if (frame !== undefined) {
+            window.cancelAnimationFrame(frame);
+            statNumberAnimationFrames.delete(badge);
+        }
+        badge.dataset.jumbleTarget = badgeValue;
+        badge.textContent = badgeValue;
+        badge.setAttribute("aria-label", `Jumlah ${label}: ${value}`);
+        return;
+    }
+
     if (isParticipants) {
         if (forceAnimation || badge.dataset.jumbleTarget !== badgeValue) {
             badge.dataset.jumbleTarget = badgeValue;
@@ -4228,9 +4385,13 @@ function updatePieChart(animateEntrance = false, animateDataInPlace = false) {
                 : "Taburan Status Penerima Bantuan",
         pieDescription,
         dashboardMode === "participants" && participantProgramDrilldown
-            ? "Pecahan penyertaan mengikut tahun bagi program dipilih."
+            ? selectedParticipantUnit === "ULK"
+                ? "Pecahan peserta mengikut Siri/Batch bagi program dipilih."
+                : "Pecahan penyertaan mengikut tahun bagi program dipilih."
             : dashboardMode === "participants"
-                ? "Peratus dan jumlah peserta bagi setiap program."
+                ? selectedParticipantUnit === "ULK"
+                    ? "Peratus dan jumlah peserta bagi setiap program. Pilih program untuk melihat pecahan mengikut Siri/Batch."
+                    : "Peratus dan jumlah peserta bagi setiap program."
                 : "Peratus dan jumlah penerima bagi setiap status."
     );
     const pieIndex = getHeaders().findIndex(

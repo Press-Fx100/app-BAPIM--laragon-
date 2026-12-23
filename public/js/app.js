@@ -1476,7 +1476,16 @@ document.addEventListener("change", event => {
     if (!control) return;
 
     const requestedYear = control.value;
+    const usesUlkParticipantStartYear =
+        control.dataset.dashboardYearMode === "participants" &&
+        control.dataset.dashboardYearUnit === "ULK";
     if (requestedYear === "semua") {
+        if (usesUlkParticipantStartYear) {
+            control.dataset.participantYear = requestedYear;
+            bpaParticipantDashboardYear = requestedYear;
+            window.updateUnitDashboardParticipantYear?.("ULK", requestedYear);
+            return;
+        }
         control.dataset.participantYear = requestedYear;
         control.dataset.programYear = requestedYear;
         bpaParticipantDashboardYear = requestedYear;
@@ -1500,6 +1509,13 @@ document.addEventListener("change", event => {
         }
     })();
     if (availableYears.length && !availableYears.includes(requestedYearNumber)) return;
+
+    if (usesUlkParticipantStartYear) {
+        control.dataset.participantYear = requestedYear;
+        bpaParticipantDashboardYear = requestedYear;
+        window.updateUnitDashboardParticipantYear?.("ULK", requestedYear);
+        return;
+    }
 
     if (control.dataset.dashboardYearMode === "participants") {
         control.dataset.participantYear = requestedYear;
@@ -2120,10 +2136,12 @@ function setBpaUnitDashboardYearOptions(container, page) {
         } catch (error) {
             console.error("Tahun ringkasan dashboard tidak sah:", error);
         }
-        const years = [...new Set([
-            ...programOptions.map(option => String(option.value)),
-            ...participantYears
-        ])].filter(year =>
+        const years = [...new Set(unit === "ULK"
+            ? participantYears
+            : [
+                ...programOptions.map(option => String(option.value)),
+                ...participantYears
+            ])].filter(year =>
             /^\d{4}$/.test(year) &&
             Number(year) >= 2000 &&
             Number(year) <= 2100
@@ -2433,20 +2451,18 @@ function initializeBpaUppDashboardPages(root) {
     const participantsSelected = true;
     const switcherToolbar = document.createElement("div");
     switcherToolbar.className = "bpa-upp-dashboard-page-switcher-toolbar";
-    const participantUnitFilter = title.querySelector(".bpa-upp-unit-action");
+    title.querySelector(".bpa-upp-unit-action")?.remove();
     const participantYearFilter = title.querySelector("#participantYearSelect")
         ?.closest(".bpa-upp-year-action");
-    if (!participantUnitFilter || !participantYearFilter) {
-        throw new Error("Penapis unit dan tahun peserta UPP tidak ditemui.");
+    if (!participantYearFilter) {
+        throw new Error("Penapis tahun peserta UPP tidak ditemui.");
     }
-    participantUnitFilter.style.display = "";
     participantYearFilter.style.display = "";
     const participantFilters = document.createElement("div");
     participantFilters.className = "bpa-upp-participant-filters";
     participantFilters.setAttribute("aria-label", "Penapis dashboard UPP");
     participantFilters.hidden = !participantsSelected;
     const participantPicFilter = title.querySelector(".bpa-upp-pic-action");
-    participantFilters.append(participantUnitFilter);
     if (participantPicFilter) {
         participantFilters.append(participantPicFilter);
     }
@@ -2528,9 +2544,6 @@ function initializeBpaUppDashboardPages(root) {
             const chartCountBadge = chartsSection.querySelector(
                 "#barChartSection .bpa-unit-chart-count-badge"
             );
-            if (participantUnitFilter) {
-                chartTools?.append(participantUnitFilter);
-            }
             if (chartCountBadge) chartTools?.append(chartCountBadge);
             root.querySelectorAll(
                 "#uppRecipientChartsSection .chart-card .card-header-custom"
