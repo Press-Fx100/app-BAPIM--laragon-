@@ -2158,10 +2158,13 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             jsonResponse(['success' => false, 'error' => 'Unit UPP tidak ditemui.'], 404);
         }
 
-        $requestedYear = filter_var($_GET['tahun'] ?? null, FILTER_VALIDATE_INT);
-        $uppDashboardYear = $requestedYear !== false && $requestedYear !== null
-            ? (int)$requestedYear
-            : null;
+        $requestedYear = $_GET['tahun'] ?? null;
+        $uppDashboardShowAllYears = is_scalar($requestedYear)
+            && strtolower((string)$requestedYear) === 'semua';
+        $requestedYear = filter_var($requestedYear, FILTER_VALIDATE_INT);
+        $uppDashboardYear = $uppDashboardShowAllYears
+            ? 0
+            : ($requestedYear !== false && $requestedYear !== null ? (int)$requestedYear : null);
         define('BPA_UPP_DASHBOARD_FRAGMENT_REQUEST', true);
         ob_start();
         require __DIR__ . '/bpa/upp/dashboard_fragment.php';
@@ -2172,7 +2175,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         jsonResponse([
             'success' => true,
             'html' => $html,
-            'year' => $uppDashboardYear,
+            'year' => $uppDashboardShowAllYears ? 'semua' : $uppDashboardYear,
             'availableYears' => $availableYears,
         ]);
     }

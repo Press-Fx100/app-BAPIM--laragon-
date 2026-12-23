@@ -21,8 +21,8 @@ $unitProgramDashboardRows = array_chunk($unitProgramDashboard['kpis'], 4);
 $unitProgramDashboardProgramCards = [
     [
         'title' => '10 Program Terkini (' . $unitProgramDashboard['year'] . ')',
-        'description' => 'Program terkini untuk tahun dipilih.',
-        'emptyMessage' => 'Tiada program untuk tahun ini.',
+        'description' => 'Program terkini untuk ' . ($unitProgramDashboard['year'] === 'Semua' ? 'semua tahun.' : 'tahun dipilih.'),
+        'emptyMessage' => 'Tiada program untuk ' . ($unitProgramDashboard['year'] === 'Semua' ? 'semua tahun.' : 'tahun ini.'),
         'programs' => $unitProgramDashboard['latestPrograms'],
         'showEndDate' => true,
     ],
@@ -37,7 +37,7 @@ $unitProgramDashboardProgramCards = [
 ?>
 <section class="bpa-unit-program-dashboard-content"
     data-dashboard-unit="<?= $unitProgramDashboardEscape($unitProgramDashboard['unit']) ?>"
-    data-dashboard-year="<?= (int)$unitProgramDashboard['year'] ?>">
+    data-dashboard-year="<?= $unitProgramDashboardEscape($unitProgramDashboard['year']) ?>">
   <?php foreach ($unitProgramDashboardRows as $rowIndex => $kpis): ?>
     <div class="row g-3 mb-3">
       <?php foreach ($kpis as $kpi): ?>
@@ -65,7 +65,7 @@ $unitProgramDashboardProgramCards = [
   <div class="card shadow-sm border-0 mb-3">
     <div class="card-body">
       <div class="bpa-unit-card-header">
-        <h5>Progress SKU <?= $unitProgramDashboardEscape($unitProgramDashboard['unit']) ?> (<?= (int)$unitProgramDashboard['year'] ?>)</h5>
+        <h5>Progress SKU <?= $unitProgramDashboardEscape($unitProgramDashboard['unit']) ?> (<?= $unitProgramDashboardEscape($unitProgramDashboard['year']) ?>)</h5>
         <span>Sasaran dan pencapaian SKU bagi tahun dipilih.</span>
       </div>
       <?php if (!$unitProgramDashboard['skuRows']): ?>
@@ -121,6 +121,7 @@ $unitProgramDashboardProgramCards = [
                   <thead>
                     <tr>
                       <th>Program</th>
+                      <?php if ($unitProgramDashboard['year'] === 'Semua'): ?><th style="width:80px;">Tahun</th><?php endif; ?>
                       <th style="width:115px;">Tarikh</th>
                       <th style="width:90px;">Status</th>
                       <th style="width:95px;">Peserta</th>
@@ -135,6 +136,7 @@ $unitProgramDashboardProgramCards = [
                             <div class="small-muted">ID: <?= (int)$program['id'] ?></div>
                           <?php endif; ?>
                         </td>
+                        <?php if ($unitProgramDashboard['year'] === 'Semua'): ?><td class="text-center"><?= (int)($program['year'] ?? 0) ?></td><?php endif; ?>
                         <td class="text-center">
                           <?= $unitProgramDashboardEscape($program['startDate']) ?>
                           <?php if ($programCard['showEndDate'] && $program['endDate'] !== null): ?>

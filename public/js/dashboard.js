@@ -22,6 +22,11 @@ let uppRecipientChartCategory = "status";
 let participantRows = [];
 let dashboardRowsLoaded = false;
 let participantRowsLoaded = false;
+let ulkParticipantRecords = [];
+let ulkParticipantChartEntranceObserver = null;
+const ulkParticipantChartEntranceAnimations = new WeakMap();
+const ulkParticipantChartsScheduled = new WeakSet();
+const ulkParticipantChartsAnimated = new WeakSet();
 let participantProgramDrilldown = null;
 let participantRowsVersion = 0;
 let participantChartEntriesCacheKey = "";
@@ -424,6 +429,7 @@ window.initializeUnitDashboardParticipantCharts = async (
             throw new Error("Data peserta program tidak sah.");
         }
 
+        ulkParticipantRecords = payload.participants;
         participantRows = mapParticipantDashboardRows(payload.participants);
         participantRowsLoaded = true;
         participantRowsVersion += 1;
@@ -443,7 +449,9 @@ window.initializeUnitDashboardParticipantCharts = async (
     const availableYears = getUnitParticipantDashboardYears(selectedParticipantUnit);
     const requestedYear = String(preferredYear || year || "");
     const requestedYearNumber = Number(requestedYear);
-    selectedParticipantYear = /^\d{4}$/.test(requestedYear) &&
+    selectedParticipantYear = requestedYear === "semua"
+        ? ""
+        : /^\d{4}$/.test(requestedYear) &&
         requestedYearNumber >= 2000 &&
         requestedYearNumber <= 2100
         ? requestedYear
@@ -498,7 +506,7 @@ window.initializeUnitDashboardParticipantCharts = async (
 
     return {
         availableYears,
-        selectedYear: selectedParticipantYear,
+        selectedYear: requestedYear === "semua" ? "semua" : selectedParticipantYear,
         hasParticipantData
     };
 };
@@ -507,9 +515,9 @@ window.updateUnitDashboardParticipantYear = (unit, year) => {
     const selectedUnit = String(unit || "").trim().toUpperCase();
     const selectedYear = String(year || "");
     const selectedYearNumber = Number(selectedYear);
-    const hasValidYear = /^\d{4}$/.test(selectedYear) &&
+    const hasValidYear = selectedYear === "semua" || (/^\d{4}$/.test(selectedYear) &&
         selectedYearNumber >= 2000 &&
-        selectedYearNumber <= 2100;
+        selectedYearNumber <= 2100);
     if (
         dashboardMode !== "participants" ||
         selectedParticipantUnit !== selectedUnit ||
@@ -518,7 +526,7 @@ window.updateUnitDashboardParticipantYear = (unit, year) => {
         throw new Error("Tahun peserta tidak tersedia untuk unit dashboard ini.");
     }
 
-    selectedParticipantYear = selectedYear;
+    selectedParticipantYear = selectedYear === "semua" ? "" : selectedYear;
     participantProgramDrilldown = null;
     updateChartsForParticipantYearChange();
     const chartsSection = document.querySelector(".bpa-unit-participant-charts");
@@ -972,14 +980,16 @@ function setDashboardMode(
     });
 
     if (dashboardContentTitle) {
-        dashboardContentTitle.textContent = isParticipants
-            ? isUppStackedChartsEnabled()
-                ? "Carta Peserta & Penerima"
-                : "Peserta Program"
+        dashboardContentTitle.textContent = uppStackedCharts
+            ? "Carta Peserta & Penerima"
+            : isParticipants
+            ? "Peserta Program"
             : "Penerima Bantuan";
     }
     if (dashboardContentDescription) {
-        dashboardContentDescription.textContent = isParticipants
+        dashboardContentDescription.textContent = uppStackedCharts
+            ? "Data gabungan peserta program dan penerima bantuan"
+            : isParticipants
             ? "Data gabungan semua peserta program"
             : "Data gabungan semua penerima bantuan";
     }
@@ -1015,7 +1025,7 @@ function setDashboardMode(
     }
     if (picControl) {
         const showPicFilter = uppStackedCharts
-            ? showingUppRecipients
+            ? activeDashboardPage === "peserta"
             : !isParticipants;
         picControl.style.display = showPicFilter ? "" : "none";
         const picAction = picControl.closest(".bpa-upp-pic-action");
@@ -1024,9 +1034,9 @@ function setDashboardMode(
         }
     }
     if (unitControl) {
-        unitControl.style.display = isParticipants && !showingUppRecipients
-            ? ""
-            : "none";
+        unitControl.style.display = uppStackedCharts
+            ? activeDashboardPage === "peserta" ? "" : "none"
+            : isParticipants && !showingUppRecipients ? "" : "none";
     }
     if (yearControl) {
         yearControl.style.display = isParticipants ? "" : "none";
@@ -1046,8 +1056,9 @@ function setDashboardMode(
         const root = document.querySelector(".bpa-shell-page.dashboard-page");
         if (root) animateUppModeHeaderAndControls(root);
     }
+    const showParticipantCharts = uppStackedCharts || isParticipants;
     if (pieCenterLabel) {
-        pieCenterLabel.textContent = isParticipants
+        pieCenterLabel.textContent = showParticipantCharts
             ? "Penyertaan Program"
             : "Penerima Bantuan";
     }
@@ -1057,22 +1068,22 @@ function setDashboardMode(
     const barChartTitle = document.getElementById("barChartTitle");
     const barChartDescription = document.getElementById("barChartDescription");
     if (pieChartTitle) {
-        pieChartTitle.textContent = isParticipants
+        pieChartTitle.textContent = showParticipantCharts
             ? "Taburan Program Peserta"
             : "Taburan Status Penerima Bantuan";
     }
     if (pieChartDescription) {
-        pieChartDescription.textContent = isParticipants
+        pieChartDescription.textContent = showParticipantCharts
             ? "Peratus dan jumlah penyertaan bagi setiap program."
             : "Peratus dan jumlah penerima bagi setiap status.";
     }
     if (barChartTitle) {
-        barChartTitle.textContent = isParticipants
+        barChartTitle.textContent = showParticipantCharts
             ? "Bilangan Peserta Mengikut Program"
             : "Bilangan Penerima Mengikut Status";
     }
     if (barChartDescription) {
-        barChartDescription.textContent = isParticipants
+        barChartDescription.textContent = showParticipantCharts
             ? "Program dengan nama yang sama digabungkan. Pilih program untuk melihat pecahan mengikut tahun."
             : "Jumlah penerima bantuan dalam setiap kategori status.";
     }
@@ -1876,6 +1887,7 @@ async function loadCombinedRecipientData(
         }
         if (participantPayload) {
             participantRows = mapParticipantDashboardRows(participants);
+            ulkParticipantRecords = participants;
             participantRowsLoaded = true;
             participantRowsVersion += 1;
         }
@@ -1917,6 +1929,7 @@ async function loadCombinedRecipientData(
         );
         setDashboardMode(dashboardMode, animateCharts, animateCharts, !skipChartUpdate);
         updateUppRecipientDashboardCharts();
+        renderUlkParticipantCharts();
         return true;
     } catch (error) {
         [
@@ -2640,6 +2653,411 @@ function chartColors(labels, mode = dashboardMode) {
     });
 }
 
+function getUlkParticipantCategoryEntries(field) {
+    const counts = new Map();
+    ulkParticipantRecords.forEach(participant => {
+        const value = String(participant[field] ?? "").trim();
+        if (!value) return;
+        const label = value.toLocaleUpperCase();
+        counts.set(label, (counts.get(label) || 0) + 1);
+    });
+
+    return [...counts.entries()].sort(
+        (left, right) => right[1] - left[1] || left[0].localeCompare(right[0])
+    );
+}
+
+function getUlkAdmissionYearEntries() {
+    const counts = new Map();
+    ulkParticipantRecords.forEach(participant => {
+        const year = String(participant.ulkTahunKemasukan ?? "").trim();
+        if (!/^\d{4}$/.test(year)) return;
+        counts.set(year, (counts.get(year) || 0) + 1);
+    });
+
+    return [...counts.entries()].sort(
+        (left, right) => Number(left[0]) - Number(right[0])
+    );
+}
+
+function openUlkParticipantChartFilter(definition, value) {
+    const filters = {
+        unit: "ULK",
+        [definition.filterField]: value,
+        ...definition.additionalFilters
+    };
+    const params = new URLSearchParams(filters);
+    window.dispatchEvent(new CustomEvent("app:navigate", {
+        detail: { url: `/peserta-program?${params.toString()}` }
+    }));
+}
+
+function renderUlkChartLegend(legend, definition, colors, total) {
+    legend.replaceChildren();
+    definition.entries.forEach(([label, count], index) => {
+        const value = definition.type === "doughnut"
+            ? `${total ? (count / total * 100).toFixed(1) : "0.0"}% (${count.toLocaleString()})`
+            : count.toLocaleString();
+        const item = document.createElement("div");
+        item.setAttribute("role", "listitem");
+
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "legend-item dashboard-legend-item";
+        button.setAttribute(
+            "aria-label",
+            `${label}: ${value}. Buka senarai peserta.`
+        );
+        button.addEventListener("click", () => {
+            openUlkParticipantChartFilter(definition, label);
+        });
+
+        const dot = document.createElement("span");
+        dot.className = "legend-dot";
+        dot.style.backgroundColor = colors[index];
+        const text = document.createElement("span");
+        text.textContent = label;
+        const countLabel = document.createElement("span");
+        countLabel.className = "legend-count";
+        countLabel.textContent = value;
+        button.append(dot, text, countLabel);
+        item.append(button);
+        legend.append(item);
+    });
+}
+
+function startUlkParticipantChartEntrance(chart) {
+    if (ulkParticipantChartsAnimated.has(chart)) return;
+    ulkParticipantChartsScheduled.delete(chart);
+    ulkParticipantChartsAnimated.add(chart);
+
+    const animation = ulkParticipantChartEntranceAnimations.get(chart);
+    if (animation) {
+        chart.options.animation = { ...animation };
+    }
+    chart.reset();
+    chart.update();
+}
+
+function observeUlkParticipantChartEntrance(chart) {
+    const card = chart.canvas.closest(".bpa-ulk-additional-chart-card");
+    if (
+        !card ||
+        ulkParticipantChartsScheduled.has(chart) ||
+        ulkParticipantChartsAnimated.has(chart)
+    ) return;
+
+    if (typeof window.IntersectionObserver !== "function") {
+        startUlkParticipantChartEntrance(chart);
+        return;
+    }
+
+    if (!ulkParticipantChartEntranceObserver) {
+        ulkParticipantChartEntranceObserver = new window.IntersectionObserver(entries => {
+            entries.forEach(entry => {
+                if (!entry.isIntersecting) return;
+
+                const canvas = entry.target.querySelector("canvas");
+                const visibleChart = canvas && window.Chart.getChart(canvas);
+                if (!visibleChart) return;
+
+                ulkParticipantChartEntranceObserver.unobserve(entry.target);
+                ulkParticipantChartsScheduled.add(visibleChart);
+                window.setTimeout(() => {
+                    if (window.Chart.getChart(visibleChart.canvas) !== visibleChart) return;
+                    startUlkParticipantChartEntrance(visibleChart);
+                }, 200);
+            });
+        }, { threshold: 0.12 });
+    }
+
+    ulkParticipantChartEntranceObserver.observe(card);
+}
+
+function renderUlkParticipantCharts() {
+    const chartGrid = document.querySelector(
+        ".bpa-unit-dashboard-page--participants .bpa-ulk-additional-chart-grid"
+    );
+    if (!chartGrid || !window.Chart) return;
+
+    const admissionYears = getUlkAdmissionYearEntries();
+    const workingCounts = new Map(admissionYears.map(([year]) => [year, 0]));
+    ulkParticipantRecords.forEach(participant => {
+        const year = String(participant.ulkTahunKemasukan ?? "").trim();
+        const status = String(participant.ulkStatusTerkini ?? "").trim().toLocaleUpperCase();
+        if (workingCounts.has(year) && status === "BEKERJA") {
+            workingCounts.set(year, workingCounts.get(year) + 1);
+        }
+    });
+
+    const definitions = [
+        {
+            id: "ulkBshChildrenChart",
+            type: "doughnut",
+            filterField: "ulkKetuaKeluargaPenerimaBsh",
+            entries: getUlkParticipantCategoryEntries("ulkKetuaKeluargaPenerimaBsh")
+        },
+        {
+            id: "ulkStatusStudentChart",
+            type: "bar",
+            indexAxis: "y",
+            filterField: "ulkStatusTerkini",
+            entries: getUlkParticipantCategoryEntries("ulkStatusTerkini")
+        },
+        {
+            id: "ulkParticipantLevelChart",
+            type: "bar",
+            filterField: "ulkTahap",
+            entries: getUlkParticipantCategoryEntries("ulkTahap")
+        },
+        {
+            id: "ulkParticipantRegionChart",
+            type: "doughnut",
+            filterField: "ulkLokasiWilayah",
+            entries: getUlkParticipantCategoryEntries("ulkLokasiWilayah")
+        },
+        {
+            id: "ulkParticipantAsnafChart",
+            type: "bar",
+            filterField: "asnaf",
+            entries: getUlkParticipantCategoryEntries("asnaf")
+        },
+        {
+            id: "ulkAdmissionYearChart",
+            type: "line",
+            filterField: "ulkTahunKemasukan",
+            entries: admissionYears
+        },
+        {
+            id: "ulkWorkingAdmissionYearChart",
+            type: "line",
+            filterField: "ulkTahunKemasukan",
+            additionalFilters: { ulkStatusTerkini: "BEKERJA" },
+            entries: admissionYears.map(([year]) => [
+                year,
+                workingCounts.get(year) || 0
+            ])
+        }
+    ];
+
+    definitions.forEach(definition => {
+        const canvas = chartGrid.querySelector(`#${definition.id}`);
+        if (!canvas) {
+            throw new Error(`Carta tambahan ULK tidak ditemui: ${definition.id}.`);
+        }
+
+        const labels = definition.entries.map(([label]) => label);
+        const values = definition.entries.map(([, count]) => count);
+        const colors = chartColors(labels, "participants");
+        const total = values.reduce((sum, value) => sum + value, 0);
+        const isPie = definition.type === "doughnut";
+        const isBar = definition.type === "bar";
+        const isLine = definition.type === "line";
+        const isHorizontal = definition.indexAxis === "y";
+        const pieTotal = chartGrid.querySelector(
+            `[data-ulk-chart-total="${definition.id}"]`
+        );
+        if (pieTotal) {
+            pieTotal.textContent = total.toLocaleString();
+        }
+
+        const legend = chartGrid.querySelector(
+            `[data-ulk-chart-legend="${definition.id}"]`
+        );
+        if (legend) {
+            renderUlkChartLegend(legend, definition, colors, total);
+        }
+
+        const dataset = {
+            label: "Bilangan peserta",
+            data: values,
+            backgroundColor: isPie
+                ? colors
+                : isLine ? "rgba(147, 51, 234, .12)" : colors,
+            borderColor: isPie
+                ? "#ffffff"
+                : isLine ? "rgba(147, 51, 234, .78)" : colors,
+            borderWidth: isPie ? 3 : isLine ? 2 : 0,
+            clip: isPie ? false : undefined,
+            hoverOffset: isPie ? 12 : undefined,
+            pointRadius: isLine ? 3 : undefined,
+            pointHoverRadius: isLine ? 6 : undefined,
+            pointHitRadius: isLine ? 10 : undefined,
+            pointBackgroundColor: isLine ? "rgba(147, 51, 234, .16)" : undefined,
+            pointBorderColor: isLine ? "rgba(147, 51, 234, .9)" : undefined,
+            pointBorderWidth: isLine ? 2 : undefined,
+            pointHoverBackgroundColor: isLine ? "#9333ea" : undefined,
+            pointHoverBorderColor: isLine ? "#ffffff" : undefined,
+            pointHoverBorderWidth: isLine ? 3 : undefined,
+            hoverBorderWidth: isLine ? 3 : undefined,
+            tension: isLine ? 0 : undefined,
+            spanGaps: isLine ? true : undefined,
+            fill: isLine
+        };
+        const existingChart = window.Chart.getChart(canvas);
+        if (existingChart && existingChart.config.type === definition.type) {
+            existingChart.data.labels = labels;
+            existingChart.data.datasets[0] = {
+                ...existingChart.data.datasets[0],
+                ...dataset
+            };
+            existingChart.update("none");
+            observeUlkParticipantChartEntrance(existingChart);
+            return;
+        }
+        existingChart?.destroy();
+
+        const options = {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: { duration: 500 },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    mode: isLine ? "index" : undefined,
+                    intersect: isLine ? false : undefined,
+                    backgroundColor: isLine ? "rgba(15, 23, 42, .94)" : "rgba(0,0,0,0)",
+                    titleColor: isLine ? "#ffffff" : "rgba(255,255,255,0)",
+                    bodyColor: isLine ? "#e2e8f0" : "rgba(255,255,255,0)",
+                    borderColor: isLine ? "rgba(255,255,255,.16)" : "rgba(0,0,0,0)",
+                    borderWidth: isLine ? 1 : 0,
+                    caretSize: isLine ? 5 : 0,
+                    displayColors: !isLine,
+                    callbacks: {
+                        label: context => {
+                            const value = typeof context.parsed === "number"
+                                ? context.parsed
+                                : isHorizontal
+                                    ? context.parsed.x ?? 0
+                                    : context.parsed.y ?? 0;
+                            if (isPie) {
+                                const percentage = total
+                                    ? (value / total * 100).toFixed(1)
+                                    : "0.0";
+                                return `Peratusan: ${percentage}% (${value.toLocaleString()})`;
+                            }
+                            if (isLine) {
+                                return `Bilangan peserta: ${value.toLocaleString()}`;
+                            }
+                            return `Bilangan: ${value.toLocaleString()}`;
+                        }
+                    }
+                }
+            }
+        };
+
+        if (definition.filterField) {
+            options.onClick = (event, elements) => {
+                const entry = definition.entries[elements[0]?.index];
+                if (entry) {
+                    openUlkParticipantChartFilter(definition, entry[0]);
+                }
+            };
+        }
+
+        if (isPie) {
+            options.layout = { padding: 14 };
+            options.cutout = "64%";
+            options.animation = {
+                duration: 1100,
+                animateRotate: true,
+                animateScale: false,
+                easing: "easeOutQuart"
+            };
+            options.transitions = { resize: { animation: { duration: 0 } } };
+        } else if (isLine) {
+            options.animation = { duration: 900, easing: "easeOutCubic" };
+            options.transitions = { resize: { animation: { duration: 0 } } };
+            options.interaction = {
+                intersect: false,
+                mode: "index",
+                axis: "x"
+            };
+            options.scales = {
+                x: {
+                    grid: { color: "rgba(148, 163, 184, .2)" },
+                    title: {
+                        display: true,
+                        text: "TAHUN KEMASUKAN"
+                    }
+                },
+                y: {
+                    beginAtZero: true,
+                    grid: { color: "rgba(148, 163, 184, .2)" },
+                    title: {
+                        display: true,
+                        text: "BILANGAN PESERTA"
+                    },
+                    ticks: { precision: 0 }
+                }
+            };
+        } else if (isBar) {
+            options.scales = {
+                x: {
+                    beginAtZero: true,
+                    grid: {
+                        display: isHorizontal,
+                        color: "rgba(148, 163, 184, .2)"
+                    },
+                    ticks: {
+                        ...(isHorizontal
+                            ? { precision: 0 }
+                            : { display: !shouldHideBarXAxisLabels(labels, canvas) }),
+                        font: { size: 10 }
+                    }
+                },
+                y: {
+                    beginAtZero: !isHorizontal,
+                    grid: {
+                        display: !isHorizontal,
+                        color: "rgba(148, 163, 184, .2)"
+                    },
+                    ticks: {
+                        ...(isHorizontal
+                            ? { autoSkip: false }
+                            : { precision: 0 }),
+                        font: { size: 10 }
+                    }
+                }
+            };
+            options.animation = { duration: 1300, easing: "easeOutCubic" };
+            options.transitions = {
+                attach: { animation: { duration: 0 } },
+                resize: { animation: { duration: 0 } }
+            };
+            const animatedAxis = isHorizontal ? "x" : "y";
+            options.animations = {
+                [animatedAxis]: {
+                    from: context => context.chart.scales[animatedAxis].getPixelForValue(0)
+                }
+            };
+        }
+
+        const chartAnimation = { ...(options.animation || { duration: 500 }) };
+        options.animation = { ...chartAnimation, duration: 0 };
+        const chart = new window.Chart(canvas, {
+            type: definition.type,
+            data: { labels, datasets: [dataset] },
+            options: {
+                ...options,
+                ...(definition.indexAxis ? { indexAxis: definition.indexAxis } : {})
+            },
+            plugins: isPie
+                ? [dashboardChartTooltipPlugin]
+                : isBar
+                    ? [
+                        ...(!isHorizontal ? [barHoverLiftPlugin] : []),
+                        dashboardChartTooltipPlugin
+                    ]
+                    : []
+        });
+        ulkParticipantChartEntranceAnimations.set(chart, chartAnimation);
+        observeUlkParticipantChartEntrance(chart);
+    });
+}
+
+window.renderUlkParticipantCharts = renderUlkParticipantCharts;
+
 function shouldHideBarXAxisLabels(labels, canvas) {
     if (labels.length < 2) {
         return false;
@@ -2832,7 +3250,7 @@ function renderUppRecipientDashboardLegend(entries) {
     if (!list) return;
 
     const categoryLabel = uppRecipientChartCategory === "pekerjaan"
-        ? "Pekerjaan"
+        ? "Status Pekerjaan"
         : "Status";
     const legendTitle = document.querySelector(
         "#uppRecipientLegendSection .stat-label"
@@ -2897,7 +3315,7 @@ function updateUppRecipientDashboardCharts(animate = false) {
     const participantPage = section?.closest('[data-bpa-unit-dashboard-page="peserta"]');
     if (!section || participantPage?.hidden) return;
     const categoryLabel = uppRecipientChartCategory === "pekerjaan"
-        ? "Pekerjaan"
+        ? "Status Pekerjaan"
         : "Status";
     const lowerCategoryLabel = categoryLabel.toLocaleLowerCase();
     [
@@ -2930,12 +3348,6 @@ function updateUppRecipientDashboardCharts(animate = false) {
         countBadge.setAttribute("aria-label", `Jumlah penerima: ${count}`);
     }
 
-    if (participantPage.dataset.uppChartView === "penerima") {
-        const entries = getUppRecipientCategoryEntries();
-        renderUppRecipientDashboardLegend(entries);
-        updateUppDashboardChartView("penerima");
-        return;
-    }
     if (section.hidden) return;
 
     const pieCanvas = document.getElementById("uppRecipientPieChart");
@@ -2953,6 +3365,14 @@ function updateUppRecipientDashboardCharts(animate = false) {
     }
 
     const entries = getUppRecipientCategoryEntries();
+    const noDataMessage = document.getElementById("uppRecipientChartsNoData");
+    const hasCategoryData = entries.length > 0;
+    section.classList.toggle("bpa-upp-recipient-charts-empty", !hasCategoryData);
+    if (noDataMessage) {
+        noDataMessage.textContent =
+            `Tiada data ${lowerCategoryLabel} penerima untuk dipaparkan.`;
+        noDataMessage.hidden = hasCategoryData;
+    }
     const labels = entries.map(([label]) => label);
     const values = entries.map(([, count]) => count);
     const colors = chartColors(labels, "recipients");
@@ -3105,16 +3525,13 @@ function loadUppRecipientDashboardCharts() {
     const legendSection = document.getElementById("uppRecipientLegendSection");
     const errorMessage = document.getElementById("uppRecipientChartsError");
     const renderCharts = () => {
-        const showingRecipientCharts = participantPage?.dataset.uppChartView === "penerima";
         loading.hidden = true;
         errorMessage.hidden = true;
         chartSection.classList.remove("bpa-upp-recipient-charts-pending");
-        chartSection.hidden = true;
-        legendSection.hidden = !showingRecipientCharts;
+        chartSection.hidden = false;
+        legendSection.hidden = false;
         populatePICFilter();
-        if (showingRecipientCharts) {
-            updateUppRecipientDashboardCharts(true);
-        }
+        updateUppRecipientDashboardCharts(true);
     };
 
     if (recipientRowsLoaded) {
@@ -3124,7 +3541,8 @@ function loadUppRecipientDashboardCharts() {
     if (uppRecipientChartLoadPromise) return uppRecipientChartLoadPromise;
 
     chartSection.classList.add("bpa-upp-recipient-charts-pending");
-    loading.hidden = participantPage?.dataset.uppChartView !== "penerima";
+    chartSection.hidden = false;
+    loading.hidden = false;
     errorMessage.hidden = true;
     uppRecipientChartLoadPromise = (async () => {
         try {
@@ -3153,7 +3571,7 @@ function loadUppRecipientDashboardCharts() {
         } catch (error) {
             loading.hidden = true;
             errorMessage.textContent = error.message || "Carta penerima UPP gagal dimuatkan.";
-            errorMessage.hidden = participantPage?.dataset.uppChartView !== "penerima";
+            errorMessage.hidden = false;
             console.error("UPP recipient chart load error:", error);
             return false;
         } finally {
@@ -3246,96 +3664,6 @@ function updateChartsForParticipantYearChange() {
     updateCharts(false, true);
 }
 
-function updateUppDashboardChartView(view) {
-    const pieCanvas = document.getElementById("pieChart");
-    const barCanvas = document.getElementById("barChart");
-    pieChart = pieCanvas && Chart.getChart(pieCanvas);
-    barChart = barCanvas && Chart.getChart(barCanvas);
-    if (!pieChart || !barChart) {
-        throw new Error("Carta peserta UPP tidak tersedia untuk peralihan paparan.");
-    }
-
-    if (view === "peserta") {
-        updateCharts(false, true);
-        updateUnitBarChartCountBadge(document.getElementById("barChartTitle"), true);
-        return true;
-    }
-    if (view !== "penerima" || !recipientRowsLoaded) return false;
-
-    const entries = getUppRecipientCategoryEntries();
-    const categoryLabel = uppRecipientChartCategory === "pekerjaan"
-        ? "Pekerjaan"
-        : "Status";
-    [
-        ["pieChartTitle", `Taburan ${categoryLabel} Penerima Bantuan`],
-        ["pieChartDescription", `Peratus dan jumlah penerima bagi setiap ${categoryLabel.toLocaleLowerCase()}.`],
-        ["barChartTitle", `Bilangan Penerima Mengikut ${categoryLabel}`],
-        ["barChartDescription", `Jumlah penerima bantuan dalam setiap kategori ${categoryLabel.toLocaleLowerCase()}.`]
-    ].forEach(([id, text]) => {
-        const element = document.getElementById(id);
-        if (element) element.textContent = text;
-    });
-    const recipientChartDescription = document.querySelector(
-        ".bpa-upp-participant-chart-header > div:first-child > span"
-    );
-    if (recipientChartDescription) {
-        const lowerCategoryLabel = categoryLabel.toLocaleLowerCase();
-        recipientChartDescription.textContent =
-            `Taburan ${lowerCategoryLabel} dan bilangan penerima bantuan mengikut ${lowerCategoryLabel}.`;
-    }
-    const labels = entries.map(([label]) => label);
-    const values = entries.map(([, count]) => count);
-    const colors = chartColors(labels, "recipients");
-    const total = values.reduce((sum, value) => sum + value, 0);
-    pieChart.setActiveElements([]);
-    pieChart.tooltip?.setActiveElements([], { x: 0, y: 0 });
-    pieChart.options.onClick = (event, elements) => {
-        const category = entries[elements[0]?.index]?.[0];
-        if (category) openUppRecipientChartFilter(category);
-    };
-    pieChart.options.animation = {
-        ...pieChart.options.animation,
-        duration: 1300,
-        animateRotate: true,
-        animateScale: false,
-        easing: "easeOutCubic"
-    };
-    pieChart.options.plugins.tooltip.callbacks.label = context => {
-        const percentage = total
-            ? (context.parsed / total * 100).toFixed(1)
-            : "0.0";
-        return `Peratusan: ${percentage}% (${context.parsed.toLocaleString()})`;
-    };
-    pieChart.data.labels = labels;
-    pieChart.data.datasets[0].data = values;
-    pieChart.data.datasets[0].backgroundColor = colors;
-    pieChart.update();
-
-    barChart.setActiveElements([]);
-    barChart.tooltip?.setActiveElements([], { x: 0, y: 0 });
-    barChart.options.onClick = (event, elements) => {
-        const category = entries[elements[0]?.index]?.[0];
-        if (category) openUppRecipientChartFilter(category);
-    };
-    barChart.options.animation = {
-        ...barChart.options.animation,
-        duration: 1300,
-        easing: "easeOutCubic"
-    };
-    barChart.options.plugins.tooltip.callbacks.label = context =>
-        `Bilangan: ${context.parsed.y.toLocaleString()}`;
-    barChart.data.labels = labels;
-    barChart.data.datasets[0].data = values;
-    barChart.data.datasets[0].backgroundColor = colors;
-    barChartViewKey = `upp-recipient:${selectedPIC}:${uppRecipientChartCategory}`;
-    barChart.update();
-
-    updatePieTotal(total);
-    return true;
-}
-
-window.updateUppDashboardChartView = updateUppDashboardChartView;
-
 function animatePieChartOut(chart) {
     if (pieChartExitInProgress) {
         return;
@@ -3422,7 +3750,6 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
     const barTitle = document.getElementById("barChartTitle");
     const barDescription = document.getElementById("barChartDescription");
     const backButton = document.getElementById("programChartBackButton");
-    const chartViewToggle = document.querySelector("[data-upp-chart-view-toggle]");
     updateUnitBarChartCountBadge(barTitle);
     const isProgramDrilldown = dashboardMode === "participants" && Boolean(participantProgramDrilldown);
     const shouldShowBackButton = isProgramDrilldown;
@@ -3439,7 +3766,6 @@ function updateBarChart(animateEntrance = false, animateDataInPlace = false) {
                 : "Program dengan nama yang sama digabungkan. Pilih program untuk melihat pecahan mengikut tahun."
         );
         if (backButton) backButton.hidden = !shouldShowBackButton;
-        if (chartViewToggle) chartViewToggle.hidden = shouldShowBackButton;
     } else if (backButton) {
         backButton.hidden = true;
         if (chartViewToggle) chartViewToggle.hidden = false;
@@ -3712,14 +4038,6 @@ function updateUnitBarChartCountBadge(title, forceAnimation = false) {
     const participantBadge = header.querySelector(
         ".bpa-unit-chart-count-badge:not(#uppRecipientCountBadge)"
     );
-    if (
-        isUppDashboard
-        && title.closest("#chartsSection")?.classList.contains("bpa-upp-charts-recipient-view")
-    ) {
-        if (participantBadge) participantBadge.hidden = true;
-        return;
-    }
-
     let badge = participantBadge;
     if (!badge) {
         badge = document.createElement("span");

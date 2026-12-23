@@ -15,6 +15,7 @@ $availableYears = $pdo->query("
 $availableYears = array_map('intval', $availableYears);
 
 $requestedYear = $_GET['tahun'] ?? null;
+$showAllYears = is_scalar($requestedYear) && strtolower((string)$requestedYear) === 'semua';
 $requestedYear = is_scalar($requestedYear) && ctype_digit((string)$requestedYear)
   ? (int)$requestedYear
   : null;
@@ -22,10 +23,13 @@ $currentYear = (int)date('Y');
 $defaultYear = in_array($currentYear, $availableYears, true)
   ? $currentYear
   : max(array_filter($availableYears, static fn(int $year): bool => $year < $currentYear) ?: [$currentYear]);
-$tahun = $requestedYear !== null && in_array($requestedYear, $availableYears, true)
-  ? $requestedYear
-  : $defaultYear;
-$bulanSemasa = (int)date('n');
+$tahun = $showAllYears
+  ? 0
+  : ($requestedYear !== null && in_array($requestedYear, $availableYears, true)
+    ? $requestedYear
+    : $defaultYear);
+$tahunLabel = $showAllYears ? 'Semua' : (string)$tahun;
+$bulanSemasa = $showAllYears ? 12 : (int)date('n');
 
 /* ===============================
    HELPER
@@ -65,31 +69,31 @@ function formatSkuDisplayPercent($value): string {
 =================================*/
 
 // Total program tahun semasa (SEMUA unit)
-$stmt = $pdo->prepare("SELECT COUNT(*) FROM program WHERE tahun=?");
-$stmt->execute([$tahun]);
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM program WHERE (? = 1 OR tahun=?)");
+$stmt->execute([$showAllYears ? 1 : 0, $tahun]);
 $totalProgram = (int)$stmt->fetchColumn();
 
 // Total peruntukan rasmi (SEMUA unit)
-$stmt = $pdo->prepare("SELECT COALESCE(SUM(jumlah_peruntukan_rm),0) FROM bajet WHERE tahun=?");
-$stmt->execute([$tahun]);
+$stmt = $pdo->prepare("SELECT COALESCE(SUM(jumlah_peruntukan_rm),0) FROM bajet WHERE (? = 1 OR tahun=?)");
+$stmt->execute([$showAllYears ? 1 : 0, $tahun]);
 $totalPeruntukan = (float)$stmt->fetchColumn();
 
 // Total belanja PERUNTUKAN sahaja
 $stmt = $pdo->prepare("
   SELECT COALESCE(SUM(perbelanjaan_rm),0)
   FROM program
-  WHERE tahun=?
+  WHERE (? = 1 OR tahun=?)
 ");
-$stmt->execute([$tahun]);
+$stmt->execute([$showAllYears ? 1 : 0, $tahun]);
 $totalBelanja = (float)$stmt->fetchColumn();
 
 // Total dana wakalah sahaja
 $stmt = $pdo->prepare("
   SELECT COALESCE(SUM(dana_wakalah_rm),0)
   FROM program
-  WHERE tahun=?
+  WHERE (? = 1 OR tahun=?)
 ");
-$stmt->execute([$tahun]);
+$stmt->execute([$showAllYears ? 1 : 0, $tahun]);
 $totalWakalah = (float)$stmt->fetchColumn();
 
 // Total baki = peruntukan - belanja peruntukan sahaja
@@ -112,11 +116,11 @@ $unitDataStmt = $pdo->prepare("
   FROM unit u
   LEFT JOIN program p
     ON p.unit_id = u.unit_id
-   AND p.tahun = :tahun
+   AND (:all_years = 1 OR p.tahun = :tahun)
   GROUP BY u.unit_id, u.nama_unit
   ORDER BY u.unit_id ASC
 ");
-$unitDataStmt->execute([':tahun'=>$tahun]);
+$unitDataStmt->execute([':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $unitData = $unitDataStmt->fetchAll(PDO::FETCH_ASSOC);
 $bpaChartPalette = ['#60A5FA','#FB923C','#34D399','#A78BFA','#F472B6','#FACC15','#22D3EE','#F87171'];
 $unitChartColors = [];
@@ -137,10 +141,10 @@ $bpaStatusColors = [
 $statusRows = $pdo->prepare("
   SELECT status, COUNT(*) AS total
   FROM program
-  WHERE tahun = :tahun
+  WHERE (:all_years = 1 OR tahun = :tahun)
   GROUP BY status
 ");
-$statusRows->execute([':tahun'=>$tahun]);
+$statusRows->execute([':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $statusData = $statusRows->fetchAll(PDO::FETCH_KEY_PAIR);
 
 /* ===============================
@@ -149,27 +153,27 @@ $statusData = $statusRows->fetchAll(PDO::FETCH_KEY_PAIR);
 
 // SKU BPA
 $stmt = $pdo->prepare("
-  SELECT sku_aktiviti_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
+  SELECT sku_aktiviti_id, tahun, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
          sasaran_unit_position,
          peruntukan_paparan_rm, sasaran_rm, scope_type, unit_id, cara_kira_pencapaian, manual_semasa_nilai
   FROM sku_aktiviti
-  WHERE tahun = :tahun AND scope_type='BPA'
+  WHERE (:all_years = 1 OR tahun = :tahun) AND scope_type='BPA'
   ORDER BY bil ASC
 ");
-$stmt->execute([':tahun'=>$tahun]);
+$stmt->execute([':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $skuBPA = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // SKU UNIT grouped by unit
 $units = $pdo->query("SELECT unit_id, nama_unit, keterangan FROM unit ORDER BY unit_id ASC")->fetchAll(PDO::FETCH_ASSOC);
 $stmt = $pdo->prepare("
-  SELECT sku_aktiviti_id, unit_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
+  SELECT sku_aktiviti_id, tahun, unit_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
          sasaran_unit_position,
          peruntukan_paparan_rm, sasaran_rm, scope_type, cara_kira_pencapaian, manual_semasa_nilai
   FROM sku_aktiviti
-  WHERE tahun = :tahun AND scope_type='UNIT'
+  WHERE (:all_years = 1 OR tahun = :tahun) AND scope_type='UNIT'
   ORDER BY unit_id ASC, bil ASC
 ");
-$stmt->execute([':tahun'=>$tahun]);
+$stmt->execute([':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $skuUNITraw = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $skuUNIT = [];
@@ -416,7 +420,7 @@ body{background:#f4f6f8;padding-top:70px;}
 
   <div class="d-flex justify-content-between align-items-center mb-3 bpa-admin-toolbar">
     <div class="bpa-admin-heading">
-      <h4 class="fw-bold mb-0">Dashboard Admin BPA (<?= (int)$tahun ?>)</h4>
+      <h4 class="fw-bold mb-0">Dashboard Admin BPA (<?= htmlspecialchars($tahunLabel) ?>)</h4>
       <div class="small-muted">Ringkasan bajet + program + SKU (auto dari data)</div>
     </div>
 
@@ -426,17 +430,18 @@ body{background:#f4f6f8;padding-top:70px;}
         <span class="bpa-admin-action-icon" aria-hidden="true"><i class="bi bi-calendar3"></i></span>
         <select id="bpa-dashboard-year" name="tahun"
                 class="form-select bpa-admin-year-select" aria-label="Pilih tahun dashboard"
-                <?= $availableYears ? '' : 'disabled' ?>
+                <?= $availableYears || $showAllYears ? '' : 'disabled' ?>
                 data-current-year="<?= $tahun ?>"
                 data-available-years="<?= safe(json_encode($availableYears)) ?>">
+          <option value="semua" <?= $showAllYears ? 'selected' : '' ?>>Semua</option>
           <?php if ($availableYears): ?>
             <?php foreach ($availableYears as $year): ?>
-              <option value="<?= (int)$year ?>" <?= (int)$year === (int)$tahun ? 'selected' : '' ?>>
+              <option value="<?= (int)$year ?>" <?= !$showAllYears && (int)$year === (int)$tahun ? 'selected' : '' ?>>
                 <?= (int)$year ?>
               </option>
             <?php endforeach; ?>
           <?php else: ?>
-            <option value="<?= (int)$tahun ?>" selected><?= (int)$tahun ?></option>
+            <option value="<?= (int)$tahun ?>" <?= !$showAllYears ? 'selected' : '' ?>><?= (int)$tahun ?></option>
           <?php endif; ?>
         </select>
       </form>
@@ -457,7 +462,7 @@ body{background:#f4f6f8;padding-top:70px;}
           <span>Program</span>
         </a>
         <a class="bpa-admin-action bpa-admin-action--pdf"
-           href="/bpa/admin/dashboard_admin_export_pdf.php?tahun=<?= $tahun ?>">
+           href="/bpa/admin/dashboard_admin_export_pdf.php?tahun=<?= $showAllYears ? 'semua' : $tahun ?>">
           <span class="bpa-admin-action-icon"><i class="bi bi-file-earmark-pdf-fill" aria-hidden="true"></i></span>
           <span>PDF</span>
         </a>
@@ -511,7 +516,7 @@ body{background:#f4f6f8;padding-top:70px;}
         <div class="card-header-custom">
           <div>
             <h5>Agihan Program Mengikut Unit</h5>
-            <span>Bilangan program mengikut unit bagi tahun <?= (int)$tahun ?>.</span>
+            <span>Bilangan program mengikut unit bagi <?= $showAllYears ? 'semua tahun' : 'tahun ' . (int)$tahun ?>.</span>
           </div>
         </div>
         <div class="pie-wrapper">
@@ -586,7 +591,7 @@ body{background:#f4f6f8;padding-top:70px;}
               <?php else: ?>
                 <div class="row g-3">
                   <?php foreach ($skuBPA as $s):
-                    [$semasa, $pct] = calcSkuProgress($pdo, $s, $tahun, null, $bulanSemasa);
+                    [$semasa, $pct] = calcSkuProgress($pdo, $s, (int)$s['tahun'], null, $bulanSemasa);
                     $sasaranUnit = trim((string)($s['sasaran_unit'] ?? ''));
                     $sasaranUnitPosition = ($s['sasaran_unit_position'] ?? 'suffix') === 'prefix' ? 'prefix' : 'suffix';
                     $sasaranTxt = formatSkuDisplayValue($s['sasaran_nilai'] ?? null, $sasaranUnit, $sasaranUnitPosition);
@@ -609,7 +614,7 @@ body{background:#f4f6f8;padding-top:70px;}
                               <span class="badge-soft">BIL <?= (int)$s['bil'] ?></span>
                               <span class="badge bg-dark"><?= safe($s['jenis_sasaran']) ?></span>
                             </div>
-                            <div class="sku-title"><?= nl2br(safe($s['nama_aktiviti'])) ?></div>
+                            <div class="sku-title"><?= $showAllYears ? (int)$s['tahun'] . ' - ' : '' ?><?= nl2br(safe($s['nama_aktiviti'])) ?></div>
 
                             <div class="mt-2 small-muted">
                               <div><b>Sasaran:</b> <?= safe($sasaranTxt) ?></div>
@@ -676,7 +681,7 @@ body{background:#f4f6f8;padding-top:70px;}
 
           <div class="row g-3">
               <?php foreach ($list as $s):
-                [$semasa, $pct] = calcSkuProgress($pdo, $s, $tahun, $uid, $bulanSemasa);
+                [$semasa, $pct] = calcSkuProgress($pdo, $s, (int)$s['tahun'], $uid, $bulanSemasa);
                 $sasaranUnit = trim((string)($s['sasaran_unit'] ?? ''));
                 $sasaranUnitPosition = ($s['sasaran_unit_position'] ?? 'suffix') === 'prefix' ? 'prefix' : 'suffix';
                 $sasaranTxt = formatSkuDisplayValue($s['sasaran_nilai'] ?? null, $sasaranUnit, $sasaranUnitPosition);
@@ -698,7 +703,7 @@ body{background:#f4f6f8;padding-top:70px;}
                             <span class="badge-soft">BIL <?= (int)$s['bil'] ?></span>
                             <span class="badge bg-primary"><?= safe($s['jenis_sasaran']) ?></span>
                           </div>
-                          <div class="sku-title"><?= nl2br(safe($s['nama_aktiviti'])) ?></div>
+                          <div class="sku-title"><?= $showAllYears ? (int)$s['tahun'] . ' - ' : '' ?><?= nl2br(safe($s['nama_aktiviti'])) ?></div>
                           <div class="mt-2 small-muted">
                             <div><b>Sasaran:</b> <?= safe($sasaranTxt) ?></div>
                             <?php if (($s['jenis_sasaran'] ?? '') === 'PERATUS_BAJET' && !empty($s['sasaran_rm'])): ?>
@@ -1058,13 +1063,13 @@ function makeMiniChart(canvasId, pct){
 
 <?php
 foreach ($skuBPA as $s) {
-  [$semasa, $pct] = calcSkuProgress($pdo, $s, $tahun, null, $bulanSemasa);
+  [$semasa, $pct] = calcSkuProgress($pdo, $s, (int)$s['tahun'], null, $bulanSemasa);
   $cid = "sku_bpa_" . (int)$s['sku_aktiviti_id'];
   echo "makeMiniChart('{$cid}', " . (float)$pct . ");\n";
 }
 foreach ($skuUNITraw as $s) {
   $uid = (int)$s['unit_id'];
-  [$semasa, $pct] = calcSkuProgress($pdo, $s, $tahun, $uid, $bulanSemasa);
+  [$semasa, $pct] = calcSkuProgress($pdo, $s, (int)$s['tahun'], $uid, $bulanSemasa);
   $cid = "sku_unit_" . (int)$s['sku_aktiviti_id'];
   echo "makeMiniChart('{$cid}', " . (float)$pct . ");\n";
 }

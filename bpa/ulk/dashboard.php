@@ -27,8 +27,9 @@ if ($role !== 'admin') {
 $name = htmlspecialchars($_SESSION['user']['user_nama'] ?? 'User');
 
 // Tahun filter
-$tahun = $_GET['tahun'] ?? date('Y');
-$requestedYear = is_scalar($tahun) && ctype_digit((string)$tahun) ? (int)$tahun : null;
+$requestedYear = $_GET['tahun'] ?? null;
+$showAllYears = is_scalar($requestedYear) && strtolower((string)$requestedYear) === 'semua';
+$requestedYear = is_scalar($requestedYear) && ctype_digit((string)$requestedYear) ? (int)$requestedYear : null;
 $tahun = $requestedYear ?? (int)date('Y');
 
 // Tahun dropdown (ambil dari bajet / sku_aktiviti / program)
@@ -49,13 +50,14 @@ $previousYears = array_filter($years, static fn(int $year): bool => $year < $cur
 $defaultYear = in_array($currentYear, $years, true)
     ? $currentYear
     : (max($previousYears) ?: $currentYear);
-$tahun = isset($_SERVER['HTTP_X_BPA_DASHBOARD_UNIT']) && $requestedYear !== null
-    ? $requestedYear
+$tahun = $requestedYear !== null || $showAllYears
+    ? ($showAllYears ? 0 : $requestedYear)
     : $defaultYear;
-if (!in_array($tahun, $years, true)) {
+if (!$showAllYears && !in_array($tahun, $years, true)) {
     $years[] = $tahun;
     rsort($years);
 }
+$tahunLabel = $showAllYears ? 'Semua' : (string)$tahun;
 
 // ===== Helpers =====
 function fmtNumberNice($n){
@@ -98,9 +100,9 @@ $stmt = $pdo->prepare("
       COALESCE(SUM(p.dana_wakalah_rm),0) AS total_wakalah
     FROM program p
     LEFT JOIN program_ulk_detail pud ON pud.program_id = p.program_id
-    WHERE p.unit_id = :unit_id AND p.tahun = :tahun
+    WHERE p.unit_id = :unit_id AND (:all_years = 1 OR p.tahun = :tahun)
 ");
-$stmt->execute([':unit_id'=>$ULK_UNIT_ID, ':tahun'=>$tahun]);
+$stmt->execute([':unit_id'=>$ULK_UNIT_ID, ':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $sum = $stmt->fetch(PDO::FETCH_ASSOC) ?: [
     'total'=>0,'selesai'=>0,'aktif'=>0,'draft'=>0,'batal'=>0,
     'total_peserta'=>0,'total_belanja'=>0,'total_wakalah'=>0
@@ -112,9 +114,9 @@ $stmtBajet = $pdo->prepare("
       COALESCE(SUM(jumlah_peruntukan_rm),0) AS total_peruntukan_bajet,
       COALESCE(SUM(jumlah_dana_wakalah_rm),0) AS total_wakalah_bajet
     FROM bajet
-    WHERE unit_id = :unit_id AND tahun = :tahun
+    WHERE unit_id = :unit_id AND (:all_years = 1 OR tahun = :tahun)
 ");
-$stmtBajet->execute([':unit_id'=>$ULK_UNIT_ID, ':tahun'=>$tahun]);
+$stmtBajet->execute([':unit_id'=>$ULK_UNIT_ID, ':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $bajetSum = $stmtBajet->fetch(PDO::FETCH_ASSOC) ?: [
     'total_peruntukan_bajet' => 0,
     'total_wakalah_bajet' => 0
@@ -131,6 +133,7 @@ $stmt = $pdo->prepare("
     SELECT
       p.program_id,
       p.nama_program,
+      p.tahun,
       p.tarikh_mula,
       p.tarikh_tamat,
       p.status,
@@ -141,11 +144,11 @@ $stmt = $pdo->prepare("
       p.dana_wakalah_rm
     FROM program p
     LEFT JOIN program_ulk_detail pud ON pud.program_id = p.program_id
-    WHERE p.unit_id = :unit_id AND p.tahun = :tahun
+    WHERE p.unit_id = :unit_id AND (:all_years = 1 OR p.tahun = :tahun)
     ORDER BY p.updated_at DESC
     LIMIT 10
 ");
-$stmt->execute([':unit_id'=>$ULK_UNIT_ID, ':tahun'=>$tahun]);
+$stmt->execute([':unit_id'=>$ULK_UNIT_ID, ':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $latestPrograms = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // ===== PROGRAM AKAN DATANG (30 hari) =====
@@ -173,13 +176,13 @@ $upcomingPrograms = $stmt->fetchAll(PDO::FETCH_ASSOC);
 // ===== SKU ULK + PROGRESS =====
 $stmt = $pdo->prepare("
     SELECT
-      sku_aktiviti_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
+      sku_aktiviti_id, tahun, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
       peruntukan_paparan_rm, sasaran_rm, cara_kira_pencapaian, manual_semasa_nilai
     FROM sku_aktiviti
-    WHERE tahun = :tahun AND scope_type='UNIT' AND unit_id = :unit_id
+    WHERE (:all_years = 1 OR tahun = :tahun) AND scope_type='UNIT' AND unit_id = :unit_id
     ORDER BY bil ASC
 ");
-$stmt->execute([':tahun'=>$tahun, ':unit_id'=>$ULK_UNIT_ID]);
+$stmt->execute([':tahun'=>$tahun, ':unit_id'=>$ULK_UNIT_ID, ':all_years'=>$showAllYears ? 1 : 0]);
 $skus = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Kira progress untuk setiap SKU
@@ -208,15 +211,22 @@ foreach ($skus as $sku) {
             FROM program
             WHERE unit_id = :unit_id AND tahun = :tahun
         ");
-        $stmtB->execute([':unit_id'=>$ULK_UNIT_ID, ':tahun'=>$tahun]);
+        $stmtB->execute([':unit_id'=>$ULK_UNIT_ID, ':tahun'=>(int)$sku['tahun']]);
         $b = $stmtB->fetch(PDO::FETCH_ASSOC) ?: ['total_belanja'=>0];
 
         $totalBel = (float)$b['total_belanja'];
 
         // guna sasaran_rm jika ada, kalau tak ada guna bajet rasmi unit
+        $yearBudgetStatement = $pdo->prepare("
+            SELECT COALESCE(SUM(jumlah_peruntukan_rm),0)
+            FROM bajet
+            WHERE unit_id = :unit_id AND tahun = :tahun
+        ");
+        $yearBudgetStatement->execute([':unit_id'=>$ULK_UNIT_ID, ':tahun'=>(int)$sku['tahun']]);
+        $yearBudget = (float)$yearBudgetStatement->fetchColumn();
         $targetRm = !empty($sku['sasaran_rm'])
             ? (float)$sku['sasaran_rm']
-            : $totalPeruntukanBajet;
+            : ($showAllYears ? $yearBudget : $totalPeruntukanBajet);
 
         $actualPct = ($targetRm > 0) ? ($totalBel / $targetRm * 100.0) : 0.0;
         $sem = $totalBel;
@@ -234,7 +244,7 @@ foreach ($skus as $sku) {
             ");
             $stmtC->execute([
                 ':unit_id'=>$ULK_UNIT_ID,
-                ':tahun'=>$tahun,
+                ':tahun'=>(int)$sku['tahun'],
                 ':sku_id'=>$skuId
             ]);
             $sem = (int)($stmtC->fetchColumn() ?? 0);
@@ -252,7 +262,7 @@ foreach ($skus as $sku) {
             ");
             $stmtS->execute([
                 ':unit_id'=>$ULK_UNIT_ID,
-                ':tahun'=>$tahun,
+                ':tahun'=>(int)$sku['tahun'],
                 ':sku_id'=>$skuId
             ]);
             $sem = (int)($stmtS->fetchColumn() ?? 0);
@@ -302,7 +312,7 @@ if ($role === 'editor') {
   <div class="d-flex justify-content-between align-items-center mb-3 bpa-unit-dashboard-toolbar">
     <div>
       <h4 class="fw-bold mb-0">Dashboard ULK</h4>
-      <div class="small-muted">Ringkasan program + progress SKU ULK (<?= (int)$tahun ?>)</div>
+      <div class="small-muted">Ringkasan program + progress SKU ULK (<?= htmlspecialchars($tahunLabel) ?>)</div>
     </div>
 
     <div class="bpa-unit-dashboard-tools">
@@ -311,10 +321,11 @@ if ($role === 'editor') {
         <span class="bpa-admin-action-icon" aria-hidden="true"><i class="bi bi-calendar3"></i></span>
         <select id="bpa-unit-dashboard-year" name="tahun"
                 class="form-select bpa-admin-year-select" aria-label="Pilih tahun dashboard ULK"
-                data-current-year="<?= $tahun ?>"
+                data-current-year="<?= htmlspecialchars($tahunLabel) ?>"
                 data-available-years="<?= htmlspecialchars(json_encode($years), ENT_QUOTES, 'UTF-8') ?>">
+          <option value="semua" <?= $showAllYears ? 'selected' : '' ?>>Semua</option>
           <?php foreach ($years as $year): ?>
-            <option value="<?= (int)$year ?>" <?= (int)$year === (int)$tahun ? 'selected' : '' ?>>
+            <option value="<?= (int)$year ?>" <?= !$showAllYears && (int)$year === (int)$tahun ? 'selected' : '' ?>>
               <?= (int)$year ?>
             </option>
           <?php endforeach; ?>
@@ -336,7 +347,7 @@ if ($role === 'editor') {
     <div class="col-md-3">
       <div class="card shadow-sm border-0 card-kpi">
         <div class="card-body">
-          <div class="small-muted">Jumlah Program (<?= (int)$tahun ?>)</div>
+          <div class="small-muted">Jumlah Program (<?= htmlspecialchars($tahunLabel) ?>)</div>
           <div class="kpi-number"><?= (int)$sum['total'] ?></div>
           <div class="small-muted">Selesai: <span class="kpi-sub-number"><?= (int)$sum['selesai'] ?></span> | Aktif: <span class="kpi-sub-number"><?= (int)$sum['aktif'] ?></span></div>
         </div>
@@ -401,8 +412,8 @@ if ($role === 'editor') {
   <div class="card shadow-sm border-0 mb-3">
     <div class="card-body">
       <div class="bpa-unit-card-header">
-        <h5>Progress SKU ULK (<?= (int)$tahun ?>)</h5>
-        <span>Sasaran dan pencapaian SKU bagi tahun dipilih.</span>
+        <h5>Progress SKU ULK (<?= htmlspecialchars($tahunLabel) ?>)</h5>
+        <span>Sasaran dan pencapaian SKU bagi <?= $showAllYears ? 'semua tahun' : 'tahun dipilih' ?>.</span>
       </div>
 
       <?php if (!$skuProgress): ?>
@@ -438,7 +449,7 @@ if ($role === 'editor') {
               <tr>
                 <td class="text-center fw-bold"><?= (int)$s['bil'] ?></td>
                 <td>
-                  <?= nl2br(htmlspecialchars($s['nama_aktiviti'])) ?>
+                  <?= $showAllYears ? (int)$s['tahun'] . ' - ' : '' ?><?= nl2br(htmlspecialchars($s['nama_aktiviti'])) ?>
                 </td>
                 <td class="text-center">
                   <?= $sasaranTxt ?>
@@ -463,8 +474,8 @@ if ($role === 'editor') {
       <div class="card shadow-sm border-0">
         <div class="card-body">
           <div class="bpa-unit-card-header">
-            <h5>10 Program Terkini (<?= (int)$tahun ?>)</h5>
-            <span>Program terkini untuk tahun dipilih, mengikut kemas kini terbaru.</span>
+            <h5>10 Program Terkini (<?= htmlspecialchars($tahunLabel) ?>)</h5>
+            <span>Program terkini untuk <?= $showAllYears ? 'semua tahun' : 'tahun dipilih' ?>, mengikut kemas kini terbaru.</span>
           </div>
 
           <?php if (!$latestPrograms): ?>
@@ -475,6 +486,7 @@ if ($role === 'editor') {
                 <thead>
                   <tr>
                     <th>Program</th>
+                    <?php if ($showAllYears): ?><th style="width:90px;">Tahun</th><?php endif; ?>
                     <th style="width:120px;">Tarikh</th>
                     <th style="width:95px;">Status</th>
                     <th style="width:90px;">Peserta</th>
@@ -487,6 +499,7 @@ if ($role === 'editor') {
                       <?= htmlspecialchars($pr['nama_program']) ?>
                       <div class="small-muted">ID: <?= (int)$pr['program_id'] ?></div>
                     </td>
+                    <?php if ($showAllYears): ?><td class="text-center"><?= (int)$pr['tahun'] ?></td><?php endif; ?>
                     <td class="text-center">
                       <?= fmtDate($pr['tarikh_mula']) ?>
                       <?php if (!empty($pr['tarikh_tamat'])): ?>

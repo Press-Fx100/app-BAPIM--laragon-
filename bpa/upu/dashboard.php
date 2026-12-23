@@ -28,6 +28,7 @@ if ($role !== 'admin') {
 
 // ===== Tahun =====
 $requestedYear = $_GET['tahun'] ?? null;
+$showAllYears = is_scalar($requestedYear) && strtolower((string)$requestedYear) === 'semua';
 $requestedYear = is_scalar($requestedYear) && ctype_digit((string)$requestedYear)
     ? (int)$requestedYear
     : null;
@@ -51,13 +52,14 @@ $previousYears = array_filter($years, static fn(int $year): bool => $year < $cur
 $defaultYear = in_array($currentYear, $years, true)
     ? $currentYear
     : (max($previousYears) ?: $currentYear);
-$tahun = isset($_SERVER['HTTP_X_BPA_DASHBOARD_UNIT']) && $requestedYear !== null
-    ? $requestedYear
+$tahun = $requestedYear !== null || $showAllYears
+    ? ($showAllYears ? 0 : $requestedYear)
     : $defaultYear;
-if (!in_array($tahun, $years, true)) {
+if (!$showAllYears && !in_array($tahun, $years, true)) {
     $years[] = $tahun;
     rsort($years);
 }
+$tahunLabel = $showAllYears ? 'Semua' : (string)$tahun;
 
 // ===== Helpers =====
 function fmtNumberNice($n){
@@ -95,9 +97,9 @@ $stmt = $pdo->prepare("
       COALESCE(SUM(perbelanjaan_rm),0) AS total_belanja,
       COALESCE(SUM(dana_wakalah_rm),0) AS total_wakalah
     FROM program
-    WHERE unit_id = :unit_id AND tahun = :tahun
+    WHERE unit_id = :unit_id AND (:all_years = 1 OR tahun = :tahun)
 ");
-$stmt->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>$tahun]);
+$stmt->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $sum = $stmt->fetch(PDO::FETCH_ASSOC) ?: [
     'total'=>0,'selesai'=>0,'aktif'=>0,'draft'=>0,'batal'=>0,
     'total_peserta'=>0,'total_peruntukan_program'=>0,'total_belanja'=>0,'total_wakalah'=>0
@@ -109,9 +111,9 @@ $stmtBajet = $pdo->prepare("
       COALESCE(SUM(jumlah_peruntukan_rm),0) AS total_peruntukan_bajet,
       COALESCE(SUM(jumlah_dana_wakalah_rm),0) AS total_wakalah_bajet
     FROM bajet
-    WHERE unit_id = :unit_id AND tahun = :tahun
+    WHERE unit_id = :unit_id AND (:all_years = 1 OR tahun = :tahun)
 ");
-$stmtBajet->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>$tahun]);
+$stmtBajet->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $bajetSum = $stmtBajet->fetch(PDO::FETCH_ASSOC) ?: [
     'total_peruntukan_bajet' => 0,
     'total_wakalah_bajet' => 0
@@ -125,13 +127,13 @@ $percentBajetUnit     = $totalPeruntukanBajet > 0 ? ($totalBelanjaBajet / $total
 
 // ===== Program terkini (10) =====
 $stmt = $pdo->prepare("
-    SELECT program_id, nama_program, tarikh_mula, tarikh_tamat, status, bil_peserta, peruntukan_rm, perbelanjaan_rm, dana_wakalah_rm, updated_at
+    SELECT program_id, nama_program, tahun, tarikh_mula, tarikh_tamat, status, bil_peserta, peruntukan_rm, perbelanjaan_rm, dana_wakalah_rm, updated_at
     FROM program
-    WHERE unit_id = :unit_id AND tahun = :tahun
+    WHERE unit_id = :unit_id AND (:all_years = 1 OR tahun = :tahun)
     ORDER BY updated_at DESC
     LIMIT 10
 ");
-$stmt->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>$tahun]);
+$stmt->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $latestPrograms = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // ===== Program akan datang (30 hari) =====
@@ -152,13 +154,13 @@ $upcomingPrograms = $stmt->fetchAll(PDO::FETCH_ASSOC);
 // ===== SKU UPU + Progress =====
 $stmt = $pdo->prepare("
     SELECT
-      sku_aktiviti_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
+      sku_aktiviti_id, tahun, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
       peruntukan_paparan_rm, sasaran_rm, cara_kira_pencapaian, manual_semasa_nilai
     FROM sku_aktiviti
-    WHERE tahun = :tahun AND scope_type='UNIT' AND unit_id = :unit_id
+    WHERE (:all_years = 1 OR tahun = :tahun) AND scope_type='UNIT' AND unit_id = :unit_id
     ORDER BY bil ASC
 ");
-$stmt->execute([':tahun'=>$tahun, ':unit_id'=>$UPU_UNIT_ID]);
+$stmt->execute([':tahun'=>$tahun, ':unit_id'=>$UPU_UNIT_ID, ':all_years'=>$showAllYears ? 1 : 0]);
 $skus = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $skuProgress = [];
@@ -186,15 +188,22 @@ foreach ($skus as $sku) {
             FROM program
             WHERE unit_id = :unit_id AND tahun = :tahun
         ");
-        $stmtB->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>$tahun]);
+        $stmtB->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>(int)$sku['tahun']]);
         $b = $stmtB->fetch(PDO::FETCH_ASSOC) ?: ['total_belanja'=>0];
 
         $totalBel = (float)$b['total_belanja'];
 
         // guna sasaran_rm jika ada, kalau tak ada guna bajet rasmi unit
+        $yearBudgetStatement = $pdo->prepare("
+            SELECT COALESCE(SUM(jumlah_peruntukan_rm),0)
+            FROM bajet
+            WHERE unit_id = :unit_id AND tahun = :tahun
+        ");
+        $yearBudgetStatement->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>(int)$sku['tahun']]);
+        $yearBudget = (float)$yearBudgetStatement->fetchColumn();
         $targetRm = !empty($sku['sasaran_rm'])
             ? (float)$sku['sasaran_rm']
-            : $totalPeruntukanBajet;
+            : ($showAllYears ? $yearBudget : $totalPeruntukanBajet);
 
         $actualPct = ($targetRm > 0) ? ($totalBel / $targetRm * 100.0) : 0.0;
         $semasa = $totalBel;
@@ -209,7 +218,7 @@ foreach ($skus as $sku) {
                 FROM program
                 WHERE unit_id = :unit_id AND tahun = :tahun AND sku_aktiviti_id = :sku_id AND status='selesai'
             ");
-            $stmtC->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>$tahun, ':sku_id'=>$skuId]);
+            $stmtC->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>(int)$sku['tahun'], ':sku_id'=>$skuId]);
             $semasa = (int)($stmtC->fetchColumn() ?? 0);
         } else {
             $stmtS = $pdo->prepare("
@@ -217,7 +226,7 @@ foreach ($skus as $sku) {
                 FROM program
                 WHERE unit_id = :unit_id AND tahun = :tahun AND sku_aktiviti_id = :sku_id AND status='selesai'
             ");
-            $stmtS->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>$tahun, ':sku_id'=>$skuId]);
+            $stmtS->execute([':unit_id'=>$UPU_UNIT_ID, ':tahun'=>(int)$sku['tahun'], ':sku_id'=>$skuId]);
             $semasa = (int)($stmtS->fetchColumn() ?? 0);
         }
 
@@ -264,7 +273,7 @@ if ($role === 'admin') {
   <div class="d-flex justify-content-between align-items-center mb-3 bpa-unit-dashboard-toolbar">
     <div>
       <h4 class="fw-bold mb-0">Dashboard UPU</h4>
-      <div class="small-muted">Ringkasan program + progress SKU UPU (<?= (int)$tahun ?>)</div>
+      <div class="small-muted">Ringkasan program + progress SKU UPU (<?= htmlspecialchars($tahunLabel) ?>)</div>
     </div>
 
     <div class="bpa-unit-dashboard-tools">
@@ -273,10 +282,11 @@ if ($role === 'admin') {
         <span class="bpa-admin-action-icon" aria-hidden="true"><i class="bi bi-calendar3"></i></span>
         <select id="bpa-unit-dashboard-year" name="tahun"
                 class="form-select bpa-admin-year-select" aria-label="Pilih tahun dashboard UPU"
-                data-current-year="<?= $tahun ?>"
+                data-current-year="<?= htmlspecialchars($tahunLabel) ?>"
                 data-available-years="<?= htmlspecialchars(json_encode($years), ENT_QUOTES, 'UTF-8') ?>">
+          <option value="semua" <?= $showAllYears ? 'selected' : '' ?>>Semua</option>
           <?php foreach ($years as $year): ?>
-            <option value="<?= (int)$year ?>" <?= (int)$year === (int)$tahun ? 'selected' : '' ?>>
+            <option value="<?= (int)$year ?>" <?= !$showAllYears && (int)$year === (int)$tahun ? 'selected' : '' ?>>
               <?= (int)$year ?>
             </option>
           <?php endforeach; ?>
@@ -295,10 +305,10 @@ if ($role === 'admin') {
   <?php
   $unitProgramDashboard = [
       'unit' => 'UPU',
-      'year' => (int)$tahun,
+      'year' => $tahunLabel,
       'kpis' => [
           [
-              'label' => 'Jumlah Program (' . (int)$tahun . ')',
+              'label' => 'Jumlah Program (' . $tahunLabel . ')',
               'value' => (int)$sum['total'],
               'descriptionParts' => [
                   ['text' => 'Selesai: '],
@@ -340,7 +350,7 @@ if ($role === 'admin') {
           ],
       ],
       'skuEmptyMessage' => 'Tiada SKU UPU untuk tahun ini.',
-      'skuRows' => array_map(static function (array $progress): array {
+      'skuRows' => array_map(static function (array $progress) use ($showAllYears): array {
           $sku = $progress['sku'];
           $targetUnit = (string)($sku['sasaran_unit'] ?? '');
           $currentValue = $progress['semasa'];
@@ -350,7 +360,7 @@ if ($role === 'admin') {
 
           return [
               'bil' => (int)$sku['bil'],
-              'activity' => (string)$sku['nama_aktiviti'],
+              'activity' => ($showAllYears ? (int)$sku['tahun'] . ' - ' : '') . (string)$sku['nama_aktiviti'],
               'target' => fmtNumberNice($sku['sasaran_nilai']) . ' ' . $targetUnit,
               'targetBudget' => $sku['jenis_sasaran'] === 'PERATUS_BAJET' && !empty($sku['sasaran_rm'])
                   ? number_format((float)$sku['sasaran_rm'], 2)
@@ -364,6 +374,7 @@ if ($role === 'admin') {
           return [
               'name' => (string)$program['nama_program'],
               'id' => (int)$program['program_id'],
+              'year' => (int)$program['tahun'],
               'startDate' => fmtDate($program['tarikh_mula']),
               'endDate' => !empty($program['tarikh_tamat']) ? fmtDate($program['tarikh_tamat']) : null,
               'status' => (string)$program['status'],

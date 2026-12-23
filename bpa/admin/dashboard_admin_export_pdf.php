@@ -3,10 +3,14 @@
 require_once __DIR__ . '/../init.php';
 require_admin();
 
-$tahun = $_GET['tahun'] ?? date('Y');
-if (!ctype_digit((string)$tahun)) $tahun = date('Y');
-$tahun = (int)$tahun;
-$bulanSemasa = (int)date('n');
+$requestedYear = $_GET['tahun'] ?? null;
+$showAllYears = is_scalar($requestedYear) && strtolower((string)$requestedYear) === 'semua';
+$tahun = is_scalar($requestedYear) && ctype_digit((string)$requestedYear)
+  ? (int)$requestedYear
+  : (int)date('Y');
+$tahun = $showAllYears ? 0 : $tahun;
+$tahunLabel = $showAllYears ? 'Semua Tahun' : (string)$tahun;
+$bulanSemasa = $showAllYears ? 12 : (int)date('n');
 
 function e($s){ return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
 function fmtNice($n){
@@ -21,31 +25,31 @@ function fmtNice($n){
 // =====================
 
 // Total program
-$stmt = $pdo->prepare("SELECT COUNT(*) FROM program WHERE tahun=?");
-$stmt->execute([$tahun]);
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM program WHERE (? = 1 OR tahun=?)");
+$stmt->execute([$showAllYears ? 1 : 0, $tahun]);
 $totalProgram = (int)$stmt->fetchColumn();
 
 // Total peruntukan rasmi (bajet)
-$stmt = $pdo->prepare("SELECT COALESCE(SUM(jumlah_peruntukan_rm),0) FROM bajet WHERE tahun=?");
-$stmt->execute([$tahun]);
+$stmt = $pdo->prepare("SELECT COALESCE(SUM(jumlah_peruntukan_rm),0) FROM bajet WHERE (? = 1 OR tahun=?)");
+$stmt->execute([$showAllYears ? 1 : 0, $tahun]);
 $totalPeruntukan = (float)$stmt->fetchColumn();
 
 // Total belanja PERUNTUKAN sahaja
 $stmt = $pdo->prepare("
   SELECT COALESCE(SUM(perbelanjaan_rm),0) AS total_belanja
   FROM program
-  WHERE tahun=?
+  WHERE (? = 1 OR tahun=?)
 ");
-$stmt->execute([$tahun]);
+$stmt->execute([$showAllYears ? 1 : 0, $tahun]);
 $totalBelanja = (float)$stmt->fetchColumn();
 
 // Total dana wakalah sahaja
 $stmt = $pdo->prepare("
   SELECT COALESCE(SUM(dana_wakalah_rm),0) AS total_wakalah
   FROM program
-  WHERE tahun=?
+  WHERE (? = 1 OR tahun=?)
 ");
-$stmt->execute([$tahun]);
+$stmt->execute([$showAllYears ? 1 : 0, $tahun]);
 $totalWakalah = (float)$stmt->fetchColumn();
 
 // Baki bajet = peruntukan - belanja peruntukan sahaja
@@ -60,10 +64,10 @@ $pctDisplay  = number_format($percentBajet, $pctDecimals);
 $statusRows = $pdo->prepare("
   SELECT status, COUNT(*) AS total
   FROM program
-  WHERE tahun = :tahun
+  WHERE (:all_years = 1 OR tahun = :tahun)
   GROUP BY status
 ");
-$statusRows->execute([':tahun'=>$tahun]);
+$statusRows->execute([':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $statusData = $statusRows->fetchAll(PDO::FETCH_KEY_PAIR);
 
 $draft   = (int)($statusData['draft'] ?? 0);
@@ -79,11 +83,11 @@ $unitRows = $pdo->prepare("
   FROM unit u
   LEFT JOIN program p
     ON p.unit_id = u.unit_id
-   AND p.tahun = :tahun
+   AND (:all_years = 1 OR p.tahun = :tahun)
   GROUP BY u.unit_id, u.nama_unit
   ORDER BY u.unit_id ASC
 ");
-$unitRows->execute([':tahun'=>$tahun]);
+$unitRows->execute([':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $unitRows = $unitRows->fetchAll(PDO::FETCH_ASSOC);
 
 // =====================
@@ -93,24 +97,24 @@ $units = $pdo->query("SELECT unit_id, nama_unit FROM unit ORDER BY unit_id ASC")
 
 // SKU BPA
 $stmt = $pdo->prepare("
-  SELECT sku_aktiviti_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
+  SELECT sku_aktiviti_id, tahun, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
          sasaran_rm, scope_type, unit_id, cara_kira_pencapaian, manual_semasa_nilai
   FROM sku_aktiviti
-  WHERE tahun = :tahun AND scope_type='BPA'
+  WHERE (:all_years = 1 OR tahun = :tahun) AND scope_type='BPA'
   ORDER BY bil ASC
 ");
-$stmt->execute([':tahun'=>$tahun]);
+$stmt->execute([':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $skuBPA = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // SKU UNIT
 $stmt = $pdo->prepare("
-  SELECT sku_aktiviti_id, unit_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
+  SELECT sku_aktiviti_id, tahun, unit_id, bil, nama_aktiviti, jenis_sasaran, sasaran_nilai, sasaran_unit,
          sasaran_rm, scope_type, cara_kira_pencapaian, manual_semasa_nilai
   FROM sku_aktiviti
-  WHERE tahun = :tahun AND scope_type='UNIT'
+  WHERE (:all_years = 1 OR tahun = :tahun) AND scope_type='UNIT'
   ORDER BY unit_id ASC, bil ASC
 ");
-$stmt->execute([':tahun'=>$tahun]);
+$stmt->execute([':tahun'=>$tahun, ':all_years'=>$showAllYears ? 1 : 0]);
 $skuUNITraw = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $skuUNIT = [];
@@ -310,7 +314,7 @@ $html = '
 </head>
 <body>
 
-  <div class="title">Laporan Bahagian Pembangunan Asnaf - Tahun '.e($tahun).'</div>
+  <div class="title">Laporan Bahagian Pembangunan Asnaf - '.e($tahunLabel).'</div>
   <div class="muted">Dijana: '.e($generatedAt).'</div>
 
   <table class="kpi-table">
@@ -415,7 +419,8 @@ if (!$skuBPA){
       <tbody>';
 
   foreach($skuBPA as $s){
-    [$semasa, $pct] = calcSkuProgress($pdo, $s, $tahun, null, $bulanSemasa);
+    $skuYear = (int)$s['tahun'];
+    [$semasa, $pct] = calcSkuProgress($pdo, $s, $skuYear, null, $bulanSemasa);
 
     $sasaranTxt = fmtNice($s['sasaran_nilai']) . ' ' . e($s['sasaran_unit'] ?? '');
     $semasaTxt  = ($s['jenis_sasaran']==='PERATUS_BAJET')
@@ -425,7 +430,7 @@ if (!$skuBPA){
     $html .= '
         <tr>
           <td class="center"><b>'.(int)$s['bil'].'</b></td>
-          <td>'.e($s['nama_aktiviti']).'</td>
+          <td>'.($showAllYears ? $skuYear.' - ' : '').e($s['nama_aktiviti']).'</td>
           <td class="center">'.$sasaranTxt.'</td>
           <td class="center">'.$semasaTxt.'</td>
           <td class="center">'.number_format((float)$pct,1).'%</td>
@@ -475,7 +480,8 @@ if (!$adaAnyUnitSku){
         <tbody>';
 
     foreach($list as $s){
-      [$semasa, $pct] = calcSkuProgress($pdo, $s, $tahun, $uid, $bulanSemasa);
+      $skuYear = (int)$s['tahun'];
+      [$semasa, $pct] = calcSkuProgress($pdo, $s, $skuYear, $uid, $bulanSemasa);
 
       $sasaranTxt = fmtNice($s['sasaran_nilai']) . ' ' . e($s['sasaran_unit'] ?? '');
       $semasaTxt  = ($s['jenis_sasaran']==='PERATUS_BAJET')
@@ -485,7 +491,7 @@ if (!$adaAnyUnitSku){
       $html .= '
           <tr>
             <td class="center"><b>'.(int)$s['bil'].'</b></td>
-            <td>'.e($s['nama_aktiviti']).'</td>
+            <td>'.($showAllYears ? $skuYear.' - ' : '').e($s['nama_aktiviti']).'</td>
             <td class="center">'.$sasaranTxt.'</td>
             <td class="center">'.$semasaTxt.'</td>
             <td class="center">'.number_format((float)$pct,1).'%</td>
@@ -520,7 +526,7 @@ try {
   $dompdf->setPaper('A4', 'portrait');
   $dompdf->render();
 
-  $filename = "dashboard_admin_{$tahun}.pdf";
+  $filename = 'dashboard_admin_' . ($showAllYears ? 'semua' : (string)$tahun) . '.pdf';
   header('Content-Type: application/pdf');
   header('Content-Disposition: attachment; filename="'.$filename.'"');
   echo $dompdf->output();

@@ -190,6 +190,7 @@
         const body = $("participantTableBody");
         if (!body || body.dataset.ready === "true") return;
         body.dataset.ready = "true";
+        participantUnitSelectedByUser = false;
         ["participantAddForm", "participantListProgramsDialog", "participantFilterDialog"].forEach(id => {
             const overlay = $(id);
             if (overlay && overlay.parentElement !== document.body) {
@@ -209,6 +210,16 @@
             .querySelector(`[data-participant-unit="${userUnit}"]`)
             ? userUnit
             : "BPA";
+        const params = new URLSearchParams(window.location.search);
+        const requestedUnit = String(params.get("unit") ?? "").trim().toUpperCase();
+        const requestedUnitButton = requestedUnit
+            ? $("participantUnitSelector")
+                .querySelector(`[data-participant-unit="${requestedUnit}"]`)
+            : null;
+        if (requestedUnitButton) {
+            selectedParticipantUnit = requestedUnit;
+            participantUnitSelectedByUser = true;
+        }
         updateParticipantUnitSelection();
         visibleColumns = defaultVisibleColumns();
         columnWidths = [45, ...columns.map(() => 160), 84];
@@ -216,11 +227,17 @@
         sortColumn = -1;
         sortDirection = "asc";
         filters = {};
-        const params = new URLSearchParams(window.location.search);
-        const programFilter = params.get("program");
-        if (programFilter) {
-            filters.programs = programFilter;
-        }
+        const filterableColumns = new Set(
+            [...baseColumns, ...ulkColumns].map(([key]) => key)
+        );
+        params.forEach((value, key) => {
+            if (!value) return;
+            if (key === "program") {
+                filters.programs = value;
+            } else if (key !== "unit" && filterableColumns.has(key)) {
+                filters[key] = value;
+            }
+        });
         selectedCell = null;
         selectionAnchor = null;
         selectionRange = null;
