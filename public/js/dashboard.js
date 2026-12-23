@@ -419,6 +419,35 @@ async function initializeDashboard(
 
 window.initializeDashboard = initializeDashboard;
 
+async function loadUnitDashboardParticipantRows(unit) {
+    const requestedUnit = String(unit || "").trim().toUpperCase() || "BPA";
+    if (unitParticipantRowsCache.has(requestedUnit)) {
+        return unitParticipantRowsCache.get(requestedUnit);
+    }
+
+    const params = new URLSearchParams();
+    if (requestedUnit !== "BPA") {
+        params.set("unit", requestedUnit);
+    }
+    const query = params.toString();
+    const response = await fetch(
+        `/api/peserta-program${query ? `?${query}` : ""}`,
+        { cache: "no-store" }
+    );
+    if (!response.ok) {
+        throw new Error("Gagal memuatkan data peserta program.");
+    }
+
+    const payload = await response.json();
+    if (!Array.isArray(payload.participants)) {
+        throw new Error("Data peserta program tidak sah.");
+    }
+    unitParticipantRowsCache.set(requestedUnit, payload.participants);
+    return payload.participants;
+}
+
+window.preloadUnitDashboardParticipantRows = loadUnitDashboardParticipantRows;
+
 window.initializeUnitDashboardParticipantCharts = async (
     container,
     unit,
@@ -430,38 +459,13 @@ window.initializeUnitDashboardParticipantCharts = async (
         throw new Error("Bahagian carta peserta unit tidak ditemui.");
     }
 
-    if (!participantRowsLoaded) {
-        const requestedUnit = String(unit || "").trim().toUpperCase() || "BPA";
-        let participants = unitParticipantRowsCache.get(requestedUnit);
-        if (!unitParticipantRowsCache.has(requestedUnit)) {
-            const params = new URLSearchParams();
-            if (requestedUnit !== "BPA") {
-                params.set("unit", requestedUnit);
-            }
-            const query = params.toString();
-            const response = await fetch(
-                `/api/peserta-program${query ? `?${query}` : ""}`,
-                { cache: "no-store" }
-            );
-            if (!response.ok) {
-                throw new Error("Gagal memuatkan data peserta program.");
-            }
+    const requestedUnit = String(unit || "").trim().toUpperCase() || "BPA";
+    const participants = await loadUnitDashboardParticipantRows(requestedUnit);
 
-            const payload = await response.json();
-            if (!Array.isArray(payload.participants)) {
-                throw new Error("Data peserta program tidak sah.");
-            }
-            participants = payload.participants;
-            unitParticipantRowsCache.set(requestedUnit, participants);
-        }
-
-        setUlkParticipantRecords(participants);
-        participantRows = mapParticipantDashboardRows(participants);
-        if (requestedUnit === "BPA") {
-            participantRowsLoaded = true;
-        }
-        participantRowsVersion += 1;
-    }
+    setUlkParticipantRecords(participants);
+    participantRows = mapParticipantDashboardRows(participants);
+    participantRowsLoaded = requestedUnit === "BPA";
+    participantRowsVersion += 1;
 
     const pieCanvas = container.querySelector("#pieChart");
     const barCanvas = container.querySelector("#barChart");

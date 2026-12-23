@@ -4133,6 +4133,7 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
     if (!card || !toolbar.isConnected || !root.isConnected) return;
     const previousUnit = root.dataset.dashboardUnit || "BPA";
     if (previousUnit === unit) return;
+    const previousDashboardPage = bpaDashboardActivePage;
     bpaDashboardActivePage = unit === "BPA" ? "program" : "peserta";
     uppDashboardContentController?.abort();
     const kpiNumberSelector =
@@ -4190,17 +4191,26 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
     toolbar.classList.toggle("bpa-dashboard-selector--instant-unit-switch", isUnitToUnitTransition);
 
     toolbar.querySelectorAll("[data-bpa-dashboard-unit]").forEach(button => {
-        button.setAttribute("aria-pressed", String(button.dataset.bpaDashboardUnit === unit));
         button.disabled = true;
     });
 
     try {
+        if (
+            bpaParticipantChartUnits.has(unit) &&
+            typeof window.preloadUnitDashboardParticipantRows !== "function"
+        ) {
+            throw new Error("Data peserta unit tidak dapat dimuatkan.");
+        }
         const loadUppProgramContent = unit === "UPP";
+        const participantRowsPromise = bpaParticipantChartUnits.has(unit)
+            ? window.preloadUnitDashboardParticipantRows(unit)
+            : Promise.resolve();
         const [result, uppContent] = await Promise.all([
             loadBpaDashboard(unit, requestedYear),
             loadUppProgramContent
                 ? loadBpaUppDashboardContent(requestedYear)
-                : Promise.resolve(null)
+                : Promise.resolve(null),
+            participantRowsPromise
         ]);
         const participantLegendCard =
             previousUnit === "UPP" &&
@@ -4705,7 +4715,13 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             url.searchParams.set("unit", unit);
         }
         url.searchParams.delete("tahun");
+        toolbar.querySelectorAll("[data-bpa-dashboard-unit]").forEach(button => {
+            button.setAttribute("aria-pressed", String(button.dataset.bpaDashboardUnit === unit));
+        });
         window.history.replaceState({}, "", url.href);
+    } catch (error) {
+        bpaDashboardActivePage = previousDashboardPage;
+        throw error;
     } finally {
         toolbar.querySelectorAll("[data-bpa-dashboard-unit]").forEach(button => {
             button.disabled = false;
