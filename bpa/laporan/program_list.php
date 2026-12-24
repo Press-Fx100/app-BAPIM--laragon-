@@ -443,7 +443,7 @@ if ($role === 'admin') {
         <div>
 
             <h4 class="fw-bold mb-0">
-                Senarai Program BPA
+                Senarai Program BPA (<?= htmlspecialchars((string)$tajukTahun) ?>)
             </h4>
 
             <small class="text-muted">

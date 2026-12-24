@@ -22,7 +22,10 @@ let uppRecipientChartCategory = "status";
 let participantRows = [];
 let dashboardRowsLoaded = false;
 let participantRowsLoaded = false;
+let uppParticipantDashboardRowsCache = null;
+const UPP_PARTICIPANT_DASHBOARD_CACHE_TTL_MS = 10 * 60 * 1000;
 const unitParticipantRowsCache = new Map();
+const unitParticipantRowsPromises = new Map();
 let ulkParticipantRecords = [];
 let ulkParticipantStartYearByIdentity = new Map();
 let ulkParticipantBatchByIdentity = new Map();
@@ -132,6 +135,7 @@ const chartPalette = [
 ];
 
 function shouldReduceDashboardMotion(isUnitDashboardChart = false) {
+    if (window.bpaDashboardUnitEntryNumberTransition) return true;
     if (isUnitDashboardChart) return false;
 
     const isUppDashboard = Boolean(
@@ -266,6 +270,13 @@ async function initializeDashboard(
     skipChartUpdate = false,
     { initialMode, participantOnly = false } = {}
 ) {
+    const uppProfile = participantOnly
+        ? window.__bpaUppDataProfile || {}
+        : null;
+    if (uppProfile) {
+        uppProfile.initializeStart = performance.now();
+        window.__bpaUppDataProfile = uppProfile;
+    }
     if (resetToDefault) {
         dashboardMode = "recipients";
         selectedPIC = "";
@@ -411,6 +422,7 @@ async function initializeDashboard(
         uppRoot.dataset.uppDashboardInitialized = "true";
     }
     setDashboardMode(dashboardMode, false, false, !skipChartUpdate);
+    if (uppProfile) uppProfile.beforeCombinedLoad = performance.now();
     arrangeDashboard();
     if (!document.querySelector(".bpa-shell-page.dashboard-page")) {
         document.querySelector(".dashboard-page")?.classList.add(
@@ -422,6 +434,11 @@ async function initializeDashboard(
         skipChartUpdate,
         participantOnly
     );
+    if (uppProfile) {
+        uppProfile.initializeComplete = performance.now();
+        uppProfile.initializeDuration =
+            uppProfile.initializeComplete - uppProfile.initializeStart;
+    }
     if (dataLoaded) {
         if (uppRoot) {
             uppRoot.dataset.uppParticipantDataReady = "true";
@@ -440,26 +457,37 @@ async function loadUnitDashboardParticipantRows(unit) {
     if (unitParticipantRowsCache.has(requestedUnit)) {
         return unitParticipantRowsCache.get(requestedUnit);
     }
-
-    const params = new URLSearchParams();
-    if (requestedUnit !== "BPA") {
-        params.set("unit", requestedUnit);
-    }
-    const query = params.toString();
-    const response = await fetch(
-        `/api/peserta-program${query ? `?${query}` : ""}`,
-        { cache: "no-store" }
-    );
-    if (!response.ok) {
-        throw new Error("Gagal memuatkan data peserta program.");
+    if (unitParticipantRowsPromises.has(requestedUnit)) {
+        return unitParticipantRowsPromises.get(requestedUnit);
     }
 
-    const payload = await response.json();
-    if (!Array.isArray(payload.participants)) {
-        throw new Error("Data peserta program tidak sah.");
+    const requestPromise = (async () => {
+        const params = new URLSearchParams();
+        if (requestedUnit !== "BPA" && requestedUnit !== "UPP") {
+            params.set("unit", requestedUnit);
+        }
+        const query = params.toString();
+        const response = await fetch(
+            `/api/peserta-program${query ? `?${query}` : ""}`,
+            { cache: "no-store" }
+        );
+        if (!response.ok) {
+            throw new Error("Gagal memuatkan data peserta program.");
+        }
+
+        const payload = await response.json();
+        if (!Array.isArray(payload.participants)) {
+            throw new Error("Data peserta program tidak sah.");
+        }
+        unitParticipantRowsCache.set(requestedUnit, payload.participants);
+        return payload.participants;
+    })();
+    unitParticipantRowsPromises.set(requestedUnit, requestPromise);
+    try {
+        return await requestPromise;
+    } finally {
+        unitParticipantRowsPromises.delete(requestedUnit);
     }
-    unitParticipantRowsCache.set(requestedUnit, payload.participants);
-    return payload.participants;
 }
 
 window.preloadUnitDashboardParticipantRows = loadUnitDashboardParticipantRows;
@@ -482,6 +510,7 @@ window.initializeUnitDashboardParticipantCharts = async (
     participantRows = mapParticipantDashboardRows(participants);
     participantRowsLoaded = requestedUnit === "BPA";
     participantRowsVersion += 1;
+    if (participantRowsLoaded) cacheUppParticipantDashboardRows();
 
     const pieCanvas = container.querySelector("#pieChart");
     const barCanvas = container.querySelector("#barChart");
@@ -1930,6 +1959,25 @@ function setUlkParticipantRecords(participants) {
     });
 }
 
+function cacheUppParticipantDashboardRows() {
+    uppParticipantDashboardRowsCache = {
+        rows: participantRows,
+        ulkRecords: ulkParticipantRecords,
+        startYearByIdentity: ulkParticipantStartYearByIdentity,
+        batchByIdentity: ulkParticipantBatchByIdentity,
+        cachedAt: Date.now()
+    };
+}
+
+function restoreUppParticipantDashboardRows(cache) {
+    participantRows = cache.rows;
+    ulkParticipantRecords = cache.ulkRecords;
+    ulkParticipantStartYearByIdentity = cache.startYearByIdentity;
+    ulkParticipantBatchByIdentity = cache.batchByIdentity;
+    participantRowsLoaded = true;
+    participantRowsVersion += 1;
+}
+
 function getParticipantRowStartYear(row) {
     return ulkParticipantStartYearByIdentity.get(
         String(row[1] ?? "").trim()
@@ -1959,10 +2007,42 @@ async function loadCombinedRecipientData(
     participantOnly = false
 ) {
     try {
+        const uppProfile = participantOnly
+            ? window.__bpaUppDataProfile || {}
+            : null;
+        if (uppProfile) {
+            uppProfile.combinedLoadStart = performance.now();
+            window.__bpaUppDataProfile = uppProfile;
+        }
+        const uppProfileMark = name => {
+            if (!uppProfile) return;
+            uppProfile.subphases = uppProfile.subphases || {};
+            uppProfile.subphases[name] = performance.now();
+            window.__bpaUppDataProfile = uppProfile;
+        };
+        const cachedUppParticipantRows =
+            participantOnly &&
+            !participantRowsLoaded &&
+            uppParticipantDashboardRowsCache &&
+            Date.now() - uppParticipantDashboardRowsCache.cachedAt <
+                UPP_PARTICIPANT_DASHBOARD_CACHE_TTL_MS
+                ? uppParticipantDashboardRowsCache
+                : null;
+        const uppPreloadedParticipants =
+            participantOnly
+                ? unitParticipantRowsCache.get("UPP")
+                : null;
+        const uppParticipantPreloadPromise =
+            participantOnly
+                ? unitParticipantRowsPromises.get("UPP")
+                : null;
         const recipientRequest = participantOnly
             ? Promise.resolve(null)
             : fetch("/api/penerima-bantuan", { cache: "no-store" });
-        const participantRequest = participantRowsLoaded
+        const participantRequest = participantRowsLoaded ||
+            cachedUppParticipantRows ||
+            uppPreloadedParticipants ||
+            uppParticipantPreloadPromise
             ? Promise.resolve(null)
             : fetch("/api/peserta-program", { cache: "no-store" });
         updateParticipantFilterStatCards(false);
@@ -1983,10 +2063,12 @@ async function loadCombinedRecipientData(
         }
         updateParticipantFilterStatCards(false);
 
-        const [recipientResponse, participantResponse] = await Promise.all([
+        const [recipientResponse, participantResponse, participantPreload] = await Promise.all([
             recipientRequest,
-            participantRequest
+            participantRequest,
+            uppParticipantPreloadPromise || Promise.resolve(null)
         ]);
+        uppProfileMark("requests_complete");
         if (
             (recipientResponse && !recipientResponse.ok) ||
             (participantResponse && !participantResponse.ok)
@@ -1997,7 +2079,11 @@ async function loadCombinedRecipientData(
         const recipientPayload = recipientResponse
             ? await recipientResponse.json()
             : null;
-        const participantPayload = participantResponse
+        const participantPayload = participantPreload
+            ? { participants: participantPreload }
+            : uppPreloadedParticipants
+            ? { participants: uppPreloadedParticipants }
+            : participantResponse
             ? await participantResponse.json()
             : null;
         const recipients = recipientPayload?.recipients || [];
@@ -2025,7 +2111,11 @@ async function loadCombinedRecipientData(
             setUlkParticipantRecords(participants);
             participantRowsLoaded = true;
             participantRowsVersion += 1;
+            cacheUppParticipantDashboardRows();
+        } else if (cachedUppParticipantRows) {
+            restoreUppParticipantDashboardRows(cachedUppParticipantRows);
         }
+        uppProfileMark("rows_restored");
         populateParticipantUnitOptions();
         populateParticipantYearOptions();
         dashboardRowsLoaded = true;
@@ -2058,13 +2148,22 @@ async function loadCombinedRecipientData(
         }
         updateParticipantFilterStatCards(animateCharts);
         updateDashboardClock();
+        uppProfileMark("filters_prepared");
 
         document.querySelector(".dashboard-page")?.classList.remove(
             "dashboard-data-pending"
         );
         setDashboardMode(dashboardMode, animateCharts, animateCharts, !skipChartUpdate);
+        uppProfileMark("mode_and_participant_charts_complete");
         updateUppRecipientDashboardCharts();
+        uppProfileMark("upp_recipient_charts_complete");
         renderUlkParticipantCharts();
+        uppProfileMark("ulk_charts_complete");
+        if (uppProfile) {
+            uppProfile.combinedLoadComplete = performance.now();
+            uppProfile.combinedLoadDuration =
+                uppProfile.combinedLoadComplete - uppProfile.combinedLoadStart;
+        }
         return true;
     } catch (error) {
         [
@@ -3633,6 +3732,7 @@ function renderUppAdditionalDashboardCharts() {
         ".bpa-unit-dashboard-page--participants .bpa-upp-additional-chart-grid"
     );
     if (!chartGrid || !window.Chart) return;
+    const shouldAnimate = !shouldReduceDashboardMotion();
 
     const filteredRecipients = recipientRows.filter(
         row => !selectedPIC || String(row[6] ?? "").trim() === selectedPIC
@@ -3687,6 +3787,12 @@ function renderUppAdditionalDashboardCharts() {
         const values = definition.entries.map(([, count]) => count);
         const colors = chartColors(labels, definition.mode);
         const emptyStatusIndex = labels.indexOf("(Kosong)");
+        const completedStatusIndex = labels.findIndex(
+            label => String(label).trim().toLocaleLowerCase() === "selesai"
+        );
+        if (definition.mode === "usahawan10k" && completedStatusIndex >= 0) {
+            colors[completedStatusIndex] = "#4ade80";
+        }
         if (definition.mode === "usahawan10k" && emptyStatusIndex >= 0) {
             colors[emptyStatusIndex] = "#94a3b8";
         }
@@ -3747,12 +3853,12 @@ function renderUppAdditionalDashboardCharts() {
             },
             animation: isPie
                 ? {
-                    duration: 1100,
+                    duration: shouldAnimate ? 1100 : 0,
                     animateRotate: true,
                     animateScale: false,
                     easing: "easeOutQuart"
                 }
-                : { duration: 1300, easing: "easeOutCubic" },
+                : { duration: shouldAnimate ? 1300 : 0, easing: "easeOutCubic" },
             transitions: {
                 attach: { animation: { duration: 0 } },
                 resize: { animation: { duration: 0 } }
@@ -4128,7 +4234,10 @@ function renderUppActivityStatusChart(chartGrid) {
                 ticks: { precision: 0 }
             }
         },
-        animation: { duration: 900, easing: "easeOutCubic" },
+        animation: {
+            duration: shouldReduceDashboardMotion() ? 0 : 900,
+            easing: "easeOutCubic"
+        },
         transitions: {
             attach: { animation: { duration: 0 } },
             resize: { animation: { duration: 0 } }
@@ -4389,7 +4498,7 @@ function updateUppRecipientDashboardCharts(animate = false) {
         uppRecipientPieChart.options.onClick = pieChartClick;
         uppRecipientPieChart.options.animation = {
             ...uppRecipientPieChart.options.animation,
-            duration: 1100,
+            duration: shouldReduceDashboardMotion() ? 0 : 1100,
             animateRotate: true,
             animateScale: false,
             easing: "easeOutQuart"
@@ -4423,7 +4532,7 @@ function updateUppRecipientDashboardCharts(animate = false) {
                     tooltip: { callbacks: { label: pieChartTooltip } }
                 },
                 animation: {
-                    duration: 1100,
+                    duration: shouldReduceDashboardMotion() ? 0 : 1100,
                     animateRotate: true,
                     animateScale: false,
                     easing: "easeOutQuart"
@@ -4445,7 +4554,7 @@ function updateUppRecipientDashboardCharts(animate = false) {
         uppRecipientBarChart.options.onClick = barChartClick;
         uppRecipientBarChart.options.animation = {
             ...uppRecipientBarChart.options.animation,
-            duration: 1300,
+            duration: shouldReduceDashboardMotion() ? 0 : 1300,
             easing: "easeOutCubic"
         };
         uppRecipientBarChart.data.labels = labels;
@@ -4483,7 +4592,10 @@ function updateUppRecipientDashboardCharts(animate = false) {
                     },
                     y: { beginAtZero: true, ticks: { precision: 0 } }
                 },
-                animation: { duration: 1300, easing: "easeOutCubic" },
+                animation: {
+                    duration: shouldReduceDashboardMotion() ? 0 : 1300,
+                    easing: "easeOutCubic"
+                },
                 transitions: {
                     attach: { animation: { duration: 0 } },
                     resize: { animation: { duration: 0 } }

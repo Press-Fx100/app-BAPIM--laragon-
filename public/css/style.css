@@ -638,6 +638,28 @@
     display: none !important;
 }
 
+.program-title-change-enter {
+    animation: program-title-change-enter .35s cubic-bezier(.2, .75, .25, 1) both;
+}
+
+@keyframes program-title-change-enter {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .program-title-change-enter {
+        animation-duration: .18s;
+        animation-name: recipient-participant-bpa-fade-in-up;
+    }
+}
+
 .recipient-participant-shell .bpa-dashboard-title-enter {
     animation: recipient-participant-bpa-fade-in-up .35s cubic-bezier(.2, .75, .25, 1) both;
 }
@@ -2150,7 +2172,7 @@
     grid-column: span 4;
 }
 
-.bpa-upp-activity-chart-period {
+.bpa-upp-activity-chart-description {
     display: block;
     margin-top: 4px;
     color: #748096;

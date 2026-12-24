@@ -958,6 +958,19 @@ async function revealInitialPage() {
     await document.fonts.ready;
     await nextFrame();
     await initializeBpaDashboardSwitcher();
+    if (
+        appPathname(window.location.pathname) === "/bpa/dashboard" &&
+        typeof window.preloadUnitDashboardParticipantRows === "function"
+    ) {
+        const initialUnit = pageContent
+            ?.querySelector(".bpa-dashboard-content, .dashboard-page")
+            ?.dataset.dashboardUnit;
+        if (initialUnit && initialUnit !== "UPP") {
+            window.preloadUnitDashboardParticipantRows("UPP").catch(error => {
+                console.warn("UPP participant preload failed:", error);
+            });
+        }
+    }
     const bpaDashboardRoot = appPathname(window.location.pathname) === "/bpa/dashboard"
         ? pageContent.querySelector(".bpa-dashboard-content")
         : null;
@@ -1157,6 +1170,15 @@ const bpaProgramListCards = [
 let bpaDashboardCache = new Map();
 let bpaDashboardStyles = [];
 let bpaDashboardScripts = [];
+let bpaUppAdditionalChartGridCache = null;
+
+function clearBpaUppAdditionalChartGridCache() {
+    if (!bpaUppAdditionalChartGridCache) return;
+    bpaUppAdditionalChartGridCache.querySelectorAll("canvas").forEach(canvas => {
+        window.Chart?.getChart(canvas)?.destroy();
+    });
+    bpaUppAdditionalChartGridCache = null;
+}
 
 function getBpaCardsForAccess(cards, permissionPrefix) {
     const permissions = window.appCurrentUser?.permissions || {};
@@ -1621,6 +1643,25 @@ async function loadBpaProgramList(unit, parameters, request = {}) {
 function updateBpaProgramListResults(root, markup) {
     const incoming = document.createElement("div");
     incoming.innerHTML = markup;
+    const currentTitle =
+        root.querySelector(".program-page-header h4") ||
+        root.querySelector("h4.fw-bold.mb-0");
+    const incomingTitle =
+        incoming.querySelector(".program-page-header h4") ||
+        incoming.querySelector("h4.fw-bold.mb-0");
+    if (currentTitle && incomingTitle && currentTitle.textContent !== incomingTitle.textContent) {
+        currentTitle.textContent = incomingTitle.textContent;
+        currentTitle.classList.remove("program-title-change-enter");
+        void currentTitle.offsetWidth;
+        currentTitle.classList.add("program-title-change-enter");
+        const finishTitleTransition = event => {
+            if (event.target !== currentTitle) return;
+            currentTitle.classList.remove("program-title-change-enter");
+            currentTitle.removeEventListener("animationend", finishTitleTransition);
+        };
+        currentTitle.removeEventListener("animationend", finishTitleTransition);
+        currentTitle.addEventListener("animationend", finishTitleTransition);
+    }
 
     const currentResults = root.querySelector("[data-program-results]");
     if (currentResults) {
@@ -2644,11 +2685,35 @@ function initializeBpaUppDashboardPages(root) {
             chartGrid.className = "bpa-upp-additional-chart-grid";
             chartGrid.setAttribute("aria-label", "Carta bantuan dan Usahawan 10K");
             [
-                ["uppRecipientStatusChart", "Status Penerima Bantuan", "pie", "Penerima"],
-                ["uppEmploymentStatusChart", "Status Pekerjaan", "horizontal", ""],
-                ["uppActivityStatusChart", "Status Aktiviti", "line", ""],
-                ["uppUsahawan10kStatusChart", "Status Usahawan 10K", "pie", "Usahawan"]
-            ].forEach(([id, label, type, centerLabel]) => {
+                [
+                    "uppRecipientStatusChart",
+                    "Status Penerima Bantuan",
+                    "pie",
+                    "Penerima",
+                    "Bilangan penerima mengikut status bantuan."
+                ],
+                [
+                    "uppEmploymentStatusChart",
+                    "Status Pekerjaan",
+                    "horizontal",
+                    "",
+                    "Taburan penerima mengikut status pekerjaan."
+                ],
+                [
+                    "uppActivityStatusChart",
+                    "Status Aktiviti",
+                    "line",
+                    "",
+                    "Progres terkumpul harian mengikut pengguna."
+                ],
+                [
+                    "uppUsahawan10kStatusChart",
+                    "Status Usahawan 10K",
+                    "pie",
+                    "Usahawan",
+                    "Taburan status pemantauan Usahawan 10K."
+                ]
+            ].forEach(([id, label, type, centerLabel, descriptionText]) => {
                 const card = document.createElement("article");
                 card.className = [
                     "content-card",
@@ -2663,14 +2728,13 @@ function initializeBpaUppDashboardPages(root) {
                 header.className = "card-header-custom";
                 const heading = document.createElement("h5");
                 heading.textContent = label;
+                const copy = document.createElement("div");
+                copy.append(heading);
+                const description = document.createElement("span");
+                description.textContent = descriptionText;
+                copy.append(description);
                 if (type === "line") {
-                    const copy = document.createElement("div");
-                    copy.className = "bpa-upp-activity-chart-copy";
-                    copy.append(heading);
-                    const period = document.createElement("span");
-                    period.className = "bpa-upp-activity-chart-period";
-                    period.dataset.uppActivityPeriod = "";
-                    copy.append(period);
+                    description.className = "bpa-upp-activity-chart-description";
 
                     const monthNavigation = document.createElement("div");
                     monthNavigation.className = "bpa-upp-activity-month-navigation";
@@ -2695,7 +2759,7 @@ function initializeBpaUppDashboardPages(root) {
                     monthNavigation.append(monthLabel, monthButtons);
                     header.append(copy, monthNavigation);
                 } else {
-                    header.append(heading);
+                    header.append(copy);
                 }
 
                 const wrapper = document.createElement("div");
@@ -2756,13 +2820,41 @@ function initializeBpaUppDashboardPages(root) {
 
 function createUlkAdditionalParticipantChartGrid() {
     const charts = [
-        ["ulkBshChildrenChart", "Jumlah Penerima/Anak Penerima"],
-        ["ulkStatusStudentChart", "Status Pelajar Pengajian & Kerjaya"],
-        ["ulkParticipantLevelChart", "Jumlah Keseluruhan Peserta Mengikut Tahap"],
-        ["ulkParticipantRegionChart", "Jumlah Mengikut Kategori Wilayah"],
-        ["ulkParticipantAsnafChart", "Jumlah Mengikut Kategori Asnaf"],
-        ["ulkAdmissionYearChart", "Jumlah Kemasukan Mengikut Tahun"],
-        ["ulkWorkingAdmissionYearChart", "Jumlah Bekerja Mengikut Tahun Kemasukan"]
+        [
+            "ulkBshChildrenChart",
+            "Jumlah Penerima/Anak Penerima",
+            "Taburan peserta mengikut status ketua keluarga penerima BSH."
+        ],
+        [
+            "ulkStatusStudentChart",
+            "Status Pelajar Pengajian & Kerjaya",
+            "Taburan peserta mengikut status pengajian dan kerjaya terkini."
+        ],
+        [
+            "ulkParticipantLevelChart",
+            "Jumlah Keseluruhan Peserta Mengikut Tahap",
+            "Bilangan peserta mengikut tahap pengajian."
+        ],
+        [
+            "ulkParticipantRegionChart",
+            "Jumlah Mengikut Kategori Wilayah",
+            "Taburan peserta mengikut kategori wilayah."
+        ],
+        [
+            "ulkParticipantAsnafChart",
+            "Jumlah Mengikut Kategori Asnaf",
+            "Bilangan peserta mengikut kategori asnaf."
+        ],
+        [
+            "ulkAdmissionYearChart",
+            "Jumlah Kemasukan Mengikut Tahun",
+            "Trend jumlah kemasukan peserta mengikut tahun."
+        ],
+        [
+            "ulkWorkingAdmissionYearChart",
+            "Jumlah Bekerja Mengikut Tahun Kemasukan",
+            "Trend peserta berstatus bekerja mengikut tahun kemasukan."
+        ]
     ];
     const section = document.createElement("section");
     section.className = "bpa-ulk-additional-chart-section";
@@ -2785,7 +2877,7 @@ function createUlkAdditionalParticipantChartGrid() {
     grid.className = "bpa-ulk-additional-chart-grid";
     grid.setAttribute("aria-label", "Carta tambahan peserta ULK");
 
-    charts.forEach(([canvasId, title]) => {
+    charts.forEach(([canvasId, title, descriptionText]) => {
         const statusChart = canvasId === "ulkStatusStudentChart";
         const admissionTrendChart = [
             "ulkAdmissionYearChart",
@@ -2801,9 +2893,13 @@ function createUlkAdditionalParticipantChartGrid() {
         ].filter(Boolean).join(" ");
         const header = document.createElement("div");
         header.className = "card-header-custom";
+        const copy = document.createElement("div");
         const heading = document.createElement("h5");
         heading.textContent = title;
-        header.append(heading);
+        const description = document.createElement("span");
+        description.textContent = descriptionText;
+        copy.append(heading, description);
+        header.append(copy);
         const wrapper = document.createElement("div");
         wrapper.className = "bpa-ulk-chart-wrapper";
         const canvas = document.createElement("canvas");
@@ -3633,6 +3729,7 @@ function ensureUppDashboardData(root, mode) {
             const participantOnly =
                 mode === "participants" &&
                 root.dataset.uppDashboardDataReady !== "true";
+            window.__bpaUppDataProfile = {};
             const loaded = await window.initializeDashboard(
                 true,
                 resetToDefault,
@@ -4065,38 +4162,6 @@ function getBpaUppParticipantToolbarControls(root) {
     ].filter(control => control?.getClientRects().length > 0);
 }
 
-function fadeOutBpaUppParticipantToolbarControls(root) {
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const targets = [
-        ...getBpaUppParticipantToolbarControls(root).map((element, index) => ({
-            element,
-            delay: index * 40
-        }))
-    ];
-    const animations = targets.map(({ element, delay }) => {
-        const opacity = getComputedStyle(element).opacity;
-        element.getAnimations().forEach(animation => animation.cancel());
-        if (typeof element.animate !== "function") {
-            element.style.opacity = "0";
-            return null;
-        }
-
-        return element.animate(
-            [{ opacity }, { opacity: 0 }],
-            {
-                duration: reducedMotion ? 180 : 260,
-                delay,
-                easing: "ease-in",
-                fill: "forwards"
-            }
-        );
-    });
-
-    return Promise.all(
-        animations.filter(Boolean).map(animation => animation.finished)
-    );
-}
-
 function animateBpaDashboardEntry(
     root,
     {
@@ -4252,6 +4317,19 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
     if (!card || !toolbar.isConnected || !root.isConnected) return;
     const previousUnit = root.dataset.dashboardUnit || "BPA";
     if (previousUnit === unit) return;
+    const switchProfile = {
+        from: previousUnit,
+        to: unit,
+        startedAt: performance.now(),
+        stages: {}
+    };
+    const profileMark = name => {
+        switchProfile.stages[name] = Math.round(
+            (performance.now() - switchProfile.startedAt) * 10
+        ) / 10;
+        window.__bpaUnitSwitchProfile = switchProfile;
+    };
+    profileMark("start");
     const previousDashboardPage = bpaDashboardActivePage;
     bpaDashboardActivePage = unit === "BPA" ? "program" : "peserta";
     uppDashboardContentController?.abort();
@@ -4307,6 +4385,11 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
         previousUnit === "BPA" &&
         unit !== "BPA" &&
         unit !== "UPP";
+    const animateIncomingChartNumbers =
+        unit === "UPP" &&
+        isUnitToUnitTransition &&
+        previousUnit !== "UPP" &&
+        bpaDashboardActivePage === "peserta";
     toolbar.classList.toggle("bpa-dashboard-selector--instant-unit-switch", isUnitToUnitTransition);
 
     toolbar.querySelectorAll("[data-bpa-dashboard-unit]").forEach(button => {
@@ -4331,15 +4414,13 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
                 : Promise.resolve(null),
             participantRowsPromise
         ]);
+        profileMark("required_loads_complete");
         const participantLegendCard =
             previousUnit === "UPP" &&
             isUnitToUnitTransition &&
             bpaDashboardActivePage === "peserta"
                 ? root.querySelector("#uppDashboardLegendSection .dashboard-legend-card")
                 : null;
-        if (previousUnit === "UPP" && unit !== "UPP") {
-            await fadeOutBpaUppParticipantToolbarControls(root);
-        }
         const participantChartSection =
             isUnitToUnitTransition &&
             previousUnit !== "UPP" &&
@@ -4409,6 +4490,16 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             );
         }
         participantChartCanvases.forEach(canvas => canvas.remove());
+        if (previousUnit === "UPP" && isUnitToUnitTransition) {
+            const additionalChartGrid = root.querySelector(
+                ".bpa-upp-additional-chart-grid"
+            );
+            if (additionalChartGrid) {
+                bpaUppAdditionalChartGridCache = additionalChartGrid;
+                additionalChartGrid.remove();
+            }
+        }
+        if (unit === "BPA") clearBpaUppAdditionalChartGridCache();
 
         Object.values(window.Chart?.instances || {}).forEach(chart => {
             const canvas = chart?.canvas;
@@ -4425,6 +4516,7 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
         removeBpaPageStyles();
         result.styles.forEach(style => document.head.append(style.cloneNode(true)));
         root.innerHTML = result.markup;
+        profileMark("root_replaced");
         if (unit === "UPP") {
             participantChartCanvases.forEach(canvas => {
                 const replacementCanvas = root.querySelector(`#${canvas.id}`);
@@ -4508,6 +4600,9 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             }
         }
         if (unit === "UPP") {
+            if (animateIncomingChartNumbers) {
+                window.bpaDashboardUnitEntryNumberTransition = true;
+            }
             if (typeof window.initializeDashboard !== "function") {
                 throw new Error("Dashboard BAPIM tidak dapat dimulakan.");
             }
@@ -4710,6 +4805,13 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             uppProgramDashboard.innerHTML = uppContent?.html
                 || '<div class="dashboard-loading-state" role="status">Paparan Program dimuatkan apabila dipilih.</div>';
             initializeBpaUppDashboardPages(root);
+            const additionalChartGrid = root.querySelector(
+                ".bpa-upp-additional-chart-grid"
+            );
+            if (additionalChartGrid && bpaUppAdditionalChartGridCache) {
+                additionalChartGrid.replaceWith(bpaUppAdditionalChartGridCache);
+                bpaUppAdditionalChartGridCache = null;
+            }
             if (preservedParticipantCountBadge) {
                 const participantChartTools = root.querySelector(
                     ".bpa-unit-dashboard-page--participants " +
@@ -4742,8 +4844,6 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             root.querySelector("#chartsSection")?.removeAttribute("hidden");
             if (!isUnitToUnitTransition) animateUppDashboardEntry(root);
             if (bpaDashboardActivePage === "peserta") {
-                const animateIncomingChartNumbers =
-                    isUnitToUnitTransition && previousUnit !== "UPP";
                 const animateParticipantCardsOnEntry = () => {
                     if (isUnitToUnitTransition) return;
                     animateBpaDashboardParticipantCards(root, {
@@ -4753,11 +4853,8 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
                 if (pageContent?.classList.contains("is-visible")) {
                     animateParticipantCardsOnEntry();
                 }
-                if (animateIncomingChartNumbers) {
-                    window.bpaDashboardUnitEntryNumberTransition = true;
-                }
-                try {
-                    const dataLoaded = await ensureUppDashboardData(root, "participants");
+                profileMark("upp_data_init_start");
+                const completeUppDataEntry = dataLoaded => {
                     if (dataLoaded) {
                         syncUppDashboardYearControls(root, requestedYear, true);
                         if (!pageContent?.classList.contains("is-visible")) {
@@ -4766,34 +4863,40 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
                         window.animateDashboardLegendContent?.(true);
                     }
                     if (dataLoaded && animateIncomingChartNumbers) {
-                        const incomingNumberAnimations = [
+                        animateBpaDashboardKpiNumbers(
+                            root,
+                            ".bpa-unit-chart-count-badge:not(#uppRecipientCountBadge), #pieTotal",
+                            undefined,
+                            previousChartNumbers,
+                            {
+                                smoothMissingValues: true,
+                                includeUnitChartNumbers: true
+                            }
+                        );
+                        if (previousProgramKpiNumbers) {
                             animateBpaDashboardKpiNumbers(
                                 root,
-                                ".bpa-unit-chart-count-badge:not(#uppRecipientCountBadge), #pieTotal",
+                                unitProgramKpiNumberSelector,
                                 undefined,
-                                previousChartNumbers,
-                                {
-                                    smoothMissingValues: true,
-                                    includeUnitChartNumbers: true
-                                }
-                            )
-                        ];
-                        if (previousProgramKpiNumbers) {
-                            incomingNumberAnimations.push(
-                                animateBpaDashboardKpiNumbers(
-                                    root,
-                                    unitProgramKpiNumberSelector,
-                                    undefined,
-                                    previousProgramKpiNumbers,
-                                    { smoothMissingValues: true }
-                                )
+                                previousProgramKpiNumbers,
+                                { smoothMissingValues: true }
                             );
                         }
-                        await Promise.all(incomingNumberAnimations);
                     }
-                } finally {
+                    profileMark("upp_data_init_complete");
                     if (animateIncomingChartNumbers) {
                         delete window.bpaDashboardUnitEntryNumberTransition;
+                    }
+                };
+                const uppDataPromise = ensureUppDashboardData(root, "participants");
+                if (isUnitToUnitTransition) {
+                    uppDataPromise.then(completeUppDataEntry);
+                } else {
+                    try {
+                        completeUppDataEntry(await uppDataPromise);
+                    } catch (error) {
+                        completeUppDataEntry(false);
+                        throw error;
                     }
                 }
             }
@@ -4865,6 +4968,10 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
         bpaDashboardActivePage = previousDashboardPage;
         throw error;
     } finally {
+        profileMark("complete");
+        if (animateIncomingChartNumbers) {
+            delete window.bpaDashboardUnitEntryNumberTransition;
+        }
         toolbar.querySelectorAll("[data-bpa-dashboard-unit]").forEach(button => {
             button.disabled = false;
         });
@@ -6337,6 +6444,7 @@ async function navigateTo(url, replace = false) {
     }
 
     if (targetPathname !== "/bpa/dashboard") {
+        clearBpaUppAdditionalChartGridCache();
         bpaDashboardCache?.clear();
     } else if (!target.searchParams.has("tahun")) {
         bpaDashboardCache?.clear();

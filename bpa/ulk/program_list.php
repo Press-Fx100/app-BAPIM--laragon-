@@ -217,7 +217,7 @@ if ($role === 'editor') {
 
   <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
-      <h4 class="fw-bold mb-0">Program ULK</h4>
+      <h4 class="fw-bold mb-0">Program ULK (<?= (int)$tahun ?>)</h4>
       <small class="text-muted">Paparan ringkas (klik View untuk detail penuh)</small>
     </div>
     <div class="budget-page-actions" aria-label="Tindakan senarai program">
