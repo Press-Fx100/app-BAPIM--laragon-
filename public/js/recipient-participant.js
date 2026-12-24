@@ -258,6 +258,11 @@
         usahawan10kPage = 1;
         usahawan10kVisibleColumns = usahawan10kColumns.map(() => true);
         usahawan10kFilters = {};
+        const query = new URLSearchParams(window.location.search);
+        const requestedStatus = query.get("status");
+        if (query.get("view") === "usahawan10k" && requestedStatus) {
+            usahawan10kFilters.status = requestedStatus;
+        }
         usahawan10kSortColumn = -1;
         usahawan10kSortDirection = "asc";
         usahawan10kPendingChanges.clear();
@@ -386,7 +391,9 @@
                 if (!value) hasEmpty = true;
                 else values.set(value, (values.get(value) || 0) + 1);
             });
-            const options = [...values].filter(([, count]) => count > 1)
+            const options = [...values].filter(([value, count]) =>
+                count > 1 || value === usahawan10kFilters[key]
+            )
                 .map(([value]) => value).sort((left, right) => left.localeCompare(right));
             if (!hasEmpty && !options.length) return;
             const field = document.createElement("div");

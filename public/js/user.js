@@ -937,6 +937,31 @@ function renderAuditCalendar() {
 
 function initializeUserPage() {
     if (document.getElementById("auditActivityList")) {
+        const activityList = document.getElementById("auditActivityList");
+        if (activityList.dataset.initialQueryApplied !== "true") {
+            activityList.dataset.initialQueryApplied = "true";
+            const params = new URLSearchParams(window.location.search);
+            selectedActivityUser = params.get("username") || "";
+            selectedActivityStartDate = "";
+            selectedActivityEndDate = "";
+            const requestedMonth = /^(\d{4})-(\d{2})$/.exec(
+                params.get("month") || ""
+            );
+            if (requestedMonth) {
+                const year = Number(requestedMonth[1]);
+                const month = Number(requestedMonth[2]);
+                if (year >= 2000 && month >= 1 && month <= 12) {
+                    chartMonth = new Date(year, month - 1, 1);
+                    auditCalendarMonth = new Date(year, month - 1, 1);
+                    selectedActivityStartDate = `${requestedMonth[1]}-${requestedMonth[2]}-01`;
+                    selectedActivityEndDate = [
+                        requestedMonth[1],
+                        requestedMonth[2],
+                        String(new Date(year, month, 0).getDate()).padStart(2, "0")
+                    ].join("-");
+                }
+            }
+        }
         const search = document.getElementById("auditSearch");
         if (search && search.dataset.bound !== "true") {
             search.dataset.bound = "true";

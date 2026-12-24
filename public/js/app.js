@@ -2588,6 +2588,7 @@ function initializeBpaUppDashboardPages(root) {
         const recipientCard = document.createElement("section");
         recipientCard.className =
             "mb-3 bpa-unit-combined-chart-card bpa-upp-recipient-chart-card";
+        recipientCard.hidden = true;
         recipientCard.setAttribute("aria-label", "Analisis penerima bantuan UPP");
         const recipientHeader = document.createElement("div");
         recipientHeader.className = "bpa-upp-participant-chart-header";
@@ -2619,8 +2620,127 @@ function initializeBpaUppDashboardPages(root) {
         const participantChartCard = participantPage.querySelector(
             ".bpa-unit-participant-charts"
         );
-        if (participantChartCard) participantChartCard.after(recipientCard);
-        else participantPage.append(recipientCard);
+        if (participantChartCard) {
+            const reportSection = document.createElement("section");
+            reportSection.className = "bpa-upp-assistance-report-section";
+            reportSection.setAttribute("aria-labelledby", "uppAssistanceReportTitle");
+
+            const titleSection = document.createElement("div");
+            titleSection.className = "bpa-upp-dashboard-title";
+
+            const titleCopy = document.createElement("div");
+            titleCopy.className = "bpa-upp-dashboard-title-copy";
+            const title = document.createElement("h4");
+            title.id = "uppAssistanceReportTitle";
+            title.textContent =
+                "LAPORAN BANTUAN AM PELAJAR IPT MAIWP DAN USAHAWAN 10K";
+            const subtitle = document.createElement("p");
+            subtitle.textContent =
+                "Taburan dan jumlah penerima Bantuan Am Pelajar IPT MAIWP serta peserta Usahawan 10K.";
+            titleCopy.append(title, subtitle);
+            titleSection.append(titleCopy);
+
+            const chartGrid = document.createElement("div");
+            chartGrid.className = "bpa-upp-additional-chart-grid";
+            chartGrid.setAttribute("aria-label", "Carta bantuan dan Usahawan 10K");
+            [
+                ["uppRecipientStatusChart", "Status Penerima Bantuan", "pie", "Penerima"],
+                ["uppEmploymentStatusChart", "Status Pekerjaan", "horizontal", ""],
+                ["uppActivityStatusChart", "Status Aktiviti", "line", ""],
+                ["uppZakatStatusChart", "Status Bayar Zakat", "pie", "Penerima"],
+                ["uppUsahawan10kStatusChart", "Status Usahawan 10K", "pie", "Usahawan"]
+            ].forEach(([id, label, type, centerLabel]) => {
+                const card = document.createElement("article");
+                card.className = [
+                    "content-card",
+                    "chart-card",
+                    "bpa-ulk-additional-chart-card",
+                    "bpa-upp-additional-chart-card",
+                    type === "line" ? "bpa-upp-activity-chart-card" : "",
+                    type === "horizontal" ? "bpa-upp-work-status-chart-card" : ""
+                ].filter(Boolean).join(" ");
+
+                const header = document.createElement("div");
+                header.className = "card-header-custom";
+                const heading = document.createElement("h5");
+                heading.textContent = label;
+                if (type === "line") {
+                    const copy = document.createElement("div");
+                    copy.className = "bpa-upp-activity-chart-copy";
+                    copy.append(heading);
+                    const period = document.createElement("span");
+                    period.className = "bpa-upp-activity-chart-period";
+                    period.dataset.uppActivityPeriod = "";
+                    copy.append(period);
+
+                    const monthNavigation = document.createElement("div");
+                    monthNavigation.className = "bpa-upp-activity-month-navigation";
+                    const monthLabel = document.createElement("span");
+                    monthLabel.dataset.uppActivityMonthLabel = "";
+                    monthLabel.setAttribute("aria-live", "polite");
+                    const monthButtons = document.createElement("div");
+                    monthButtons.className = "bpa-upp-activity-month-buttons";
+                    [
+                        [-1, "Bulan sebelumnya", "bi-chevron-left"],
+                        [1, "Bulan seterusnya", "bi-chevron-right"]
+                    ].forEach(([offset, ariaLabel, icon]) => {
+                        const button = document.createElement("button");
+                        button.type = "button";
+                        button.className = "bpa-upp-activity-month-button";
+                        button.dataset.uppActivityMonthOffset = String(offset);
+                        button.setAttribute("aria-label", ariaLabel);
+                        button.innerHTML =
+                            `<i class="bi ${icon}" aria-hidden="true"></i>`;
+                        monthButtons.append(button);
+                    });
+                    monthNavigation.append(monthLabel, monthButtons);
+                    header.append(copy, monthNavigation);
+                } else {
+                    header.append(heading);
+                }
+
+                const wrapper = document.createElement("div");
+                wrapper.className = "bpa-ulk-chart-wrapper";
+                const canvas = document.createElement("canvas");
+                canvas.id = id;
+                canvas.setAttribute("role", "img");
+                canvas.setAttribute("aria-label", label);
+                wrapper.append(canvas);
+                if (centerLabel) {
+                    const center = document.createElement("div");
+                    center.className = "pie-center";
+                    const total = document.createElement("div");
+                    total.className = "pie-center-number";
+                    total.dataset.uppChartTotal = id;
+                    total.textContent = "0";
+                    const centerText = document.createElement("div");
+                    centerText.className = "pie-center-label";
+                    centerText.textContent = centerLabel;
+                    center.append(total, centerText);
+                    wrapper.append(center);
+                }
+
+                const message = document.createElement("div");
+                message.className = "bpa-upp-chart-message";
+                message.dataset.uppChartMessage = id;
+                message.setAttribute("role", "status");
+                message.hidden = true;
+                wrapper.append(message);
+
+                const legend = document.createElement("div");
+                legend.className = "chart-legend bpa-ulk-chart-legend";
+                legend.dataset.uppChartLegend = id;
+                legend.setAttribute("role", "list");
+                legend.setAttribute("aria-label", `${label}: kategori dan jumlah`);
+                card.append(header, wrapper, legend);
+                chartGrid.append(card);
+            });
+
+            reportSection.append(titleSection, chartGrid);
+            participantChartCard.after(reportSection, recipientCard);
+        } else {
+            participantPage.append(recipientCard);
+        }
     }
 
     root.append(switcherToolbar, programPage, participantPage);
@@ -4275,6 +4395,13 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
                     ".bpa-unit-dashboard-page--participants #barChart"
                 )]
                 : [];
+        const preservedParticipantCountBadge =
+            unit === "UPP" && isUnitToUnitTransition
+                ? root.querySelector(
+                    ".bpa-unit-participant-charts " +
+                    ".bpa-unit-chart-count-badge:not(#uppRecipientCountBadge)"
+                )
+                : null;
         if (participantChartCards.length === 2) {
             participantChartCanvases.length = 0;
         } else if (previousUnit === "UPP") {
@@ -4584,6 +4711,22 @@ async function selectBpaDashboard(unit, toolbar, root, { resetYear = false } = {
             uppProgramDashboard.innerHTML = uppContent?.html
                 || '<div class="dashboard-loading-state" role="status">Paparan Program dimuatkan apabila dipilih.</div>';
             initializeBpaUppDashboardPages(root);
+            if (preservedParticipantCountBadge) {
+                const participantChartTools = root.querySelector(
+                    ".bpa-unit-dashboard-page--participants " +
+                    ".bpa-upp-participant-chart-tools"
+                );
+                const incomingBadge = participantChartTools?.querySelector(
+                    ".bpa-unit-chart-count-badge:not(#uppRecipientCountBadge)"
+                );
+                if (incomingBadge && incomingBadge !== preservedParticipantCountBadge) {
+                    incomingBadge.remove();
+                }
+                if (participantChartTools) {
+                    preservedParticipantCountBadge.removeAttribute("hidden");
+                    participantChartTools.append(preservedParticipantCountBadge);
+                }
+            }
             if (
                 uppProgramDashboard.querySelector(
                     ".bpa-unit-program-dashboard-content"

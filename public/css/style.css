@@ -1896,11 +1896,16 @@
     }
 }
 
-.bpa-ulk-additional-chart-grid {
+.bpa-ulk-additional-chart-grid,
+.bpa-upp-additional-chart-grid {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 16px;
     margin-bottom: 16px;
+}
+
+.bpa-upp-assistance-report-section {
+    margin-top: 32px;
 }
 
 .bpa-ulk-additional-chart-card {
@@ -2020,7 +2025,8 @@
 }
 
 @media (max-width: 1199.98px) {
-    .bpa-ulk-additional-chart-grid {
+    .bpa-ulk-additional-chart-grid,
+    .bpa-upp-additional-chart-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
@@ -2035,7 +2041,8 @@
 }
 
 @media (max-width: 767.98px) {
-    .bpa-ulk-additional-chart-grid {
+    .bpa-ulk-additional-chart-grid,
+    .bpa-upp-additional-chart-grid {
         grid-template-columns: minmax(0, 1fr);
     }
 
@@ -2057,6 +2064,149 @@
     .bpa-ulk-status-chart-card .bpa-ulk-chart-wrapper {
         height: 340px;
         min-height: 340px;
+    }
+}
+
+.bpa-upp-work-status-chart-card {
+    grid-column: span 4;
+    min-height: 430px;
+}
+
+.bpa-upp-work-status-chart-card .bpa-ulk-chart-wrapper {
+    height: 340px;
+    min-height: 340px;
+}
+
+.bpa-upp-work-status-chart-card .bpa-ulk-chart-legend {
+    max-height: 160px;
+    align-content: start;
+    overflow-y: auto;
+}
+
+.bpa-upp-activity-chart-card .card-header-custom {
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.bpa-upp-activity-chart-copy {
+    min-width: 0;
+}
+
+.bpa-upp-activity-month-navigation,
+.bpa-upp-activity-month-buttons {
+    display: flex;
+    align-items: center;
+}
+
+.bpa-upp-activity-month-navigation {
+    flex: 0 0 auto;
+    gap: 8px;
+}
+
+.bpa-upp-activity-month-navigation > span {
+    min-width: 92px;
+    color: #526078;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.bpa-upp-activity-month-buttons {
+    gap: 4px;
+}
+
+.bpa-upp-activity-month-button {
+    display: inline-flex;
+    width: 30px;
+    height: 30px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #e3eaf5;
+    border-radius: 8px;
+    background: #fff;
+    color: #526078;
+    cursor: pointer;
+}
+
+.bpa-upp-activity-month-button:hover:not(:disabled) {
+    border-color: #cbd5e1;
+    background: #f6f8fc;
+}
+
+.bpa-upp-activity-month-button:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.bpa-upp-activity-chart-card {
+    grid-column: span 4;
+}
+
+.bpa-upp-activity-chart-period {
+    display: block;
+    margin-top: 4px;
+    color: #748096;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.bpa-upp-activity-chart-card .bpa-ulk-chart-legend {
+    max-height: 96px;
+    align-content: start;
+    overflow-y: auto;
+}
+
+.bpa-upp-additional-chart-card canvas {
+    cursor: pointer;
+}
+
+.bpa-upp-chart-message:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    color: #748096;
+    text-align: center;
+}
+
+.bpa-upp-chart-no-data canvas {
+    visibility: hidden;
+}
+
+.bpa-upp-chart-no-data .pie-center {
+    display: none;
+}
+
+@media (max-width: 1199.98px) {
+    .bpa-upp-activity-chart-card {
+        grid-column: span 1;
+    }
+
+    .bpa-upp-work-status-chart-card {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .bpa-upp-work-status-chart-card {
+        grid-column: auto;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .bpa-upp-activity-chart-card .card-header-custom {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .bpa-upp-activity-month-navigation {
+        width: 100%;
+        justify-content: space-between;
     }
 }
 

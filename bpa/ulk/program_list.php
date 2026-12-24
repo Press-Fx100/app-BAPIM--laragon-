@@ -297,7 +297,6 @@ if ($role === 'editor') {
           <thead>
             <tr>
               <th style="width:60px;">BIL.</th>
-              <th class="col-tahap" style="width:70px;">TAHAP</th>
               <th class="col-program">PROGRAM</th>
               <th style="width:120px;">SIRI/BATCH</th>
               <th style="width:220px;">TARIKH PELAKSANAAN / TEMPOH</th>
@@ -310,7 +309,7 @@ if ($role === 'editor') {
           <tbody>
             <?php if (!$rows): ?>
               <tr>
-                <td colspan="9" class="text-center text-muted py-4">Tiada program direkodkan.</td>
+                <td colspan="8" class="text-center text-muted py-4">Tiada program direkodkan.</td>
               </tr>
             <?php else: ?>
               <?php foreach ($rows as $i => $r): ?>
@@ -321,7 +320,6 @@ if ($role === 'editor') {
                 ?>
                 <tr>
                   <td class="center"><b><?= $i+1 ?></b></td>
-                  <td class="center col-tahap"><?= htmlspecialchars($r['tahap'] ?? '-') ?></td>
 
                   <td class="col-program">
                     <?= htmlspecialchars($r['nama_program']) ?>

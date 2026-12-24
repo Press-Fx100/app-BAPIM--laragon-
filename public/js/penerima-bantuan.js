@@ -219,6 +219,8 @@
         });
         const pekerjaanFilter = params.get("pekerjaan");
         if (pekerjaanFilter) filters.statusPekerjaan = pekerjaanFilter;
+        const zakatFilter = params.get("zakat");
+        if (zakatFilter) filters.statusBayarZakatDalamKawasanWilayah = zakatFilter;
         window.hasUnsavedTableChanges = () =>
             pendingChanges.size > 0 ||
             Boolean(currentEdit && currentEdit.cell.querySelector(".inline-edit-input")?.value !== currentEdit.oldValue);
@@ -466,7 +468,12 @@
             const matchesSearch = Object.keys(row).some(k => value(row, k).toLowerCase().includes(query));
             const matchesFilters = Object.keys(filters).every(key => {
                 const filter = filters[key]; if (!filter) return true;
-                return filter === "__EMPTY__" ? !value(row, key).trim() : value(row, key).trim() === filter;
+                const rowValue = value(row, key).trim();
+                if (filter === "__EMPTY__") return !rowValue;
+                if (key === "status") {
+                    return rowValue.split(",").some(status => status.trim() === filter);
+                }
+                return rowValue === filter;
             });
             return matchesSearch && matchesFilters;
         });
