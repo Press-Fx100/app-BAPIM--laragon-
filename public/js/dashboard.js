@@ -18,7 +18,6 @@ let participantYearDefaultInitialized = false;
 let dashboardMode = "recipients";
 let recipientRows = [];
 let recipientRowsLoaded = false;
-let uppRecipientZakatStatuses = [];
 let uppRecipientChartCategory = "status";
 let participantRows = [];
 let dashboardRowsLoaded = false;
@@ -52,6 +51,7 @@ let uppActivityStatusRequestedMonth = "";
 let uppActivityStatusLoadedMonth = "";
 let uppActivityStatusEarliestMonth = "";
 let uppActivityStatusRequestId = 0;
+let uppActivityStatusSelectedUser = "";
 let uppActivityStatusMonth = new Date(
     new Date().getFullYear(),
     new Date().getMonth(),
@@ -2008,9 +2008,6 @@ async function loadCombinedRecipientData(
         const uncontactedRecipientTotal = recipients.length - contactedRecipientTotal;
 
         if (recipientPayload) {
-            uppRecipientZakatStatuses = recipients.map(
-                recipient => recipient.statusBayarZakatDalamKawasanWilayah || ""
-            );
             recipientRows = recipients.map(recipient => [
                 recipient.nama || "",
                 recipient.kadPengenalan || "",
@@ -3534,6 +3531,18 @@ function getUppAdditionalCategoryEntries(rows, columnIndex, splitValues = false)
     );
 }
 
+function getUppUsahawan10kStatusEntries() {
+    const counts = new Map();
+    uppUsahawan10kRecords.forEach(record => {
+        const status = String(record.status ?? "").trim() || "(Kosong)";
+        counts.set(status, (counts.get(status) || 0) + 1);
+    });
+
+    return [...counts.entries()].sort(
+        (left, right) => right[1] - left[1] || left[0].localeCompare(right[0])
+    );
+}
+
 function openUppAdditionalChartFilter(definition, value) {
     const params = new URLSearchParams();
     let path = "/penerima-bantuan";
@@ -3557,7 +3566,12 @@ function openUppAdditionalChartFilter(definition, value) {
 }
 
 function renderUppAdditionalChartLegend(legend, entries, colors, total, isPie, definition) {
-    legend.replaceChildren(...entries.map(([label, count], index) => {
+    const legendEntries = entries
+        .map((entry, index) => ({ entry, index }))
+        .filter(({ entry: [label] }) =>
+            definition.mode !== "usahawan10k" || label !== "(Kosong)"
+        );
+    legend.replaceChildren(...legendEntries.map(({ entry: [label, count], index }) => {
         const item = document.createElement("div");
         item.setAttribute("role", "listitem");
 
@@ -3567,16 +3581,31 @@ function renderUppAdditionalChartLegend(legend, entries, colors, total, isPie, d
         const formattedValue = isPie
             ? `${total ? (count / total * 100).toFixed(1) : "0.0"}% (${count.toLocaleString()})`
             : count.toLocaleString();
-        const destination = definition.mode === "activity"
-            ? "aktiviti pengguna"
-            : definition.listLabel;
-        button.setAttribute(
-            "aria-label",
-            `${label}: ${formattedValue}. Buka senarai ${destination}.`
-        );
-        button.addEventListener("click", () =>
-            openUppAdditionalChartFilter(definition, label)
-        );
+        if (definition.mode === "activity") {
+            const isSelected = uppActivityStatusSelectedUser === label;
+            button.setAttribute("aria-pressed", String(isSelected));
+            button.setAttribute(
+                "aria-label",
+                isSelected
+                    ? "Paparkan semua pengguna dalam carta aktiviti."
+                    : `Paparkan hanya aktiviti ${label} dalam carta.`
+            );
+            button.addEventListener("click", () => {
+                uppActivityStatusSelectedUser = isSelected ? "" : label;
+                const chartGrid = document.querySelector(
+                    ".bpa-unit-dashboard-page--participants .bpa-upp-additional-chart-grid"
+                );
+                if (chartGrid) renderUppActivityStatusChart(chartGrid);
+            });
+        } else {
+            button.setAttribute(
+                "aria-label",
+                `${label}: ${formattedValue}. Buka senarai ${definition.listLabel}.`
+            );
+            button.addEventListener("click", () =>
+                openUppAdditionalChartFilter(definition, label)
+            );
+        }
         const dot = document.createElement("span");
         dot.className = "legend-dot";
         dot.style.backgroundColor = colors[index];
@@ -3592,7 +3621,8 @@ function renderUppAdditionalChartLegend(legend, entries, colors, total, isPie, d
         const value = document.createElement("span");
         value.className = "legend-count";
         value.textContent = formattedValue;
-        button.append(dot, text, value);
+        button.append(dot, text);
+        if (definition.mode !== "activity") button.append(value);
         item.append(button);
         return item;
     }));
@@ -3604,9 +3634,9 @@ function renderUppAdditionalDashboardCharts() {
     );
     if (!chartGrid || !window.Chart) return;
 
-    const filteredRecipients = recipientRows
-        .map((row, index) => [...row, uppRecipientZakatStatuses[index] || ""])
-        .filter(row => !selectedPIC || String(row[6] ?? "").trim() === selectedPIC);
+    const filteredRecipients = recipientRows.filter(
+        row => !selectedPIC || String(row[6] ?? "").trim() === selectedPIC
+    );
     const definitions = [
         {
             id: "uppRecipientStatusChart",
@@ -3631,24 +3661,10 @@ function renderUppAdditionalDashboardCharts() {
             label: "Bilangan penerima"
         },
         {
-            id: "uppZakatStatusChart",
-            entries: getUppAdditionalCategoryEntries(filteredRecipients, 8),
-            type: "doughnut",
-            mode: "recipients",
-            view: "recipients",
-            filterParam: "zakat",
-            listLabel: "penerima bantuan",
-            label: "Bilangan penerima",
-            centerLabel: "Penerima"
-        },
-        {
             id: "uppUsahawan10kStatusChart",
             entries: uppUsahawan10kRecords === null
                 ? []
-                : getUppAdditionalCategoryEntries(
-                    uppUsahawan10kRecords.map(record => [record.status]),
-                    0
-                ),
+                : getUppUsahawan10kStatusEntries(),
             type: "doughnut",
             mode: "usahawan10k",
             view: "usahawan10k",
@@ -3670,6 +3686,10 @@ function renderUppAdditionalDashboardCharts() {
         const labels = definition.entries.map(([category]) => category);
         const values = definition.entries.map(([, count]) => count);
         const colors = chartColors(labels, definition.mode);
+        const emptyStatusIndex = labels.indexOf("(Kosong)");
+        if (definition.mode === "usahawan10k" && emptyStatusIndex >= 0) {
+            colors[emptyStatusIndex] = "#94a3b8";
+        }
         const total = values.reduce((sum, value) => sum + value, 0);
         const pieTotal = card.querySelector(`[data-upp-chart-total="${definition.id}"]`);
         if (pieTotal) pieTotal.textContent = total.toLocaleString();
@@ -3970,11 +3990,47 @@ function renderUppActivityStatusChart(chartGrid) {
     const data = loaded
         ? getUppActivityStatusChartData()
         : { labels: [], datasets: [], minimum: 0, maximum: 10 };
-    const hasData = data.datasets.length > 0;
+    if (
+        uppActivityStatusSelectedUser &&
+        !data.datasets.some(
+            dataset => dataset.label === uppActivityStatusSelectedUser
+        )
+    ) {
+        uppActivityStatusSelectedUser = "";
+    }
+    const visibleDatasets = uppActivityStatusSelectedUser
+        ? data.datasets.filter(
+            dataset => dataset.label === uppActivityStatusSelectedUser
+        )
+        : data.datasets;
+    const hasData = visibleDatasets.length > 0;
+    const visibleProgressValues = visibleDatasets.flatMap(dataset =>
+        dataset.data.filter(Number.isFinite)
+    );
+    const visibleLowestProgress = visibleProgressValues.length
+        ? Math.min(...visibleProgressValues)
+        : 0;
+    const visibleHighestProgress = visibleProgressValues.length
+        ? Math.max(...visibleProgressValues)
+        : 0;
+    const visibleAxisPadding = Math.max(
+        1,
+        Math.ceil((visibleHighestProgress - visibleLowestProgress) * 0.05)
+    );
+    const minimum = uppActivityStatusSelectedUser && visibleProgressValues.length
+        ? visibleLowestProgress < 0
+            ? visibleLowestProgress - visibleAxisPadding
+            : 0
+        : data.minimum;
+    const maximum = uppActivityStatusSelectedUser && visibleProgressValues.length
+        ? Math.max(10, visibleHighestProgress + visibleAxisPadding)
+        : data.maximum;
 
-    if (!loaded) {
-        message.textContent = uppActivityStatusLoadError ||
-            "Memuatkan status aktiviti...";
+    if (uppActivityStatusLoadError) {
+        message.textContent = uppActivityStatusLoadError;
+        message.hidden = false;
+    } else if (!loaded) {
+        message.textContent = "Memuatkan status aktiviti...";
         message.hidden = false;
     } else if (!hasData) {
         message.textContent = "Tiada data untuk dipaparkan.";
@@ -4020,7 +4076,7 @@ function renderUppActivityStatusChart(chartGrid) {
                 { intersect: false },
                 true
             )[0];
-            const username = data.datasets[nearest?.datasetIndex]?.label;
+            const username = visibleDatasets[nearest?.datasetIndex]?.label;
             if (username) {
                 openUppAdditionalChartFilter(activityDefinition, username);
             }
@@ -4038,6 +4094,20 @@ function renderUppActivityStatusChart(chartGrid) {
                 caretSize: 5,
                 displayColors: false,
                 callbacks: {
+                    title: items => {
+                        const day = Number(items[0]?.label);
+                        if (!Number.isInteger(day)) return "";
+
+                        return new Intl.DateTimeFormat("ms-MY", {
+                            day: "numeric",
+                            month: "long",
+                            year: "numeric"
+                        }).format(new Date(
+                            uppActivityStatusMonth.getFullYear(),
+                            uppActivityStatusMonth.getMonth(),
+                            day
+                        ));
+                    },
                     label: context =>
                         `${context.dataset.label}: ${context.raw} progres terkumpul`
                 }
@@ -4051,8 +4121,8 @@ function renderUppActivityStatusChart(chartGrid) {
             },
             y: {
                 beginAtZero: true,
-                min: data.minimum,
-                max: data.maximum,
+                min: minimum,
+                max: maximum,
                 title: { display: true, text: "PROGRES TERKUMPUL" },
                 grid: { color: "rgba(148, 163, 184, .2)" },
                 ticks: { precision: 0 }
@@ -4067,7 +4137,7 @@ function renderUppActivityStatusChart(chartGrid) {
 
     if (existingChart?.config.type === "line") {
         existingChart.data.labels = data.labels;
-        existingChart.data.datasets = data.datasets;
+        existingChart.data.datasets = visibleDatasets;
         Object.assign(existingChart.options, options);
         existingChart.update();
         return;
@@ -4076,7 +4146,7 @@ function renderUppActivityStatusChart(chartGrid) {
     card.classList.add("bpa-ulk-chart-pending");
     const chart = new Chart(canvas, {
         type: "line",
-        data: { labels: data.labels, datasets: data.datasets },
+        data: { labels: data.labels, datasets: visibleDatasets },
         options,
         plugins: [
             dashboardChartTooltipPlugin,
@@ -4093,16 +4163,18 @@ function loadUppActivityStatusDashboardChart(requestedMonth = uppActivityStatusM
     );
     if (!chartGrid || !window.Chart) return Promise.resolve(false);
 
-    uppActivityStatusMonth = new Date(
+    const targetMonth = new Date(
         requestedMonth.getFullYear(),
         requestedMonth.getMonth(),
         1
     );
-    const monthKey = getUppActivityMonthKey(uppActivityStatusMonth);
+    const monthKey = getUppActivityMonthKey(targetMonth);
     if (
         uppActivityStatusRecords !== null &&
         uppActivityStatusLoadedMonth === monthKey
     ) {
+        uppActivityStatusMonth = targetMonth;
+        uppActivityStatusLoadError = "";
         renderUppActivityStatusChart(chartGrid);
         return Promise.resolve(true);
     }
@@ -4113,9 +4185,15 @@ function loadUppActivityStatusDashboardChart(requestedMonth = uppActivityStatusM
 
     const requestId = ++uppActivityStatusRequestId;
     uppActivityStatusRequestedMonth = monthKey;
-    uppActivityStatusRecords = null;
     uppActivityStatusLoadError = "";
-    renderUppActivityStatusChart(chartGrid);
+    if (uppActivityStatusRecords === null) {
+        renderUppActivityStatusChart(chartGrid);
+    } else {
+        const message = chartGrid.querySelector(
+            '[data-upp-chart-message="uppActivityStatusChart"]'
+        );
+        if (message) message.hidden = true;
+    }
     const requestPromise = (async () => {
         try {
             const url = typeof window.appUrl === "function"
@@ -4138,6 +4216,7 @@ function loadUppActivityStatusDashboardChart(requestedMonth = uppActivityStatusM
                 throw new Error("Data Status Aktiviti tidak sah.");
             }
 
+            uppActivityStatusMonth = targetMonth;
             uppActivityStatusRecords = payload.activities;
             uppActivityStatusLoadedMonth = monthKey;
             uppActivityStatusEarliestMonth = String(
@@ -4468,9 +4547,6 @@ function loadUppRecipientDashboardCharts() {
                 throw new Error("Data penerima UPP tidak sah.");
             }
 
-            uppRecipientZakatStatuses = payload.recipients.map(
-                recipient => recipient.statusBayarZakatDalamKawasanWilayah || ""
-            );
             recipientRows = payload.recipients.map(recipient => [
                 recipient.nama || "",
                 recipient.kadPengenalan || "",

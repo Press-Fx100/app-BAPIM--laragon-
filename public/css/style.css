@@ -2004,6 +2004,12 @@
     transform: translateX(2px);
 }
 
+.bpa-upp-activity-chart-card .bpa-ulk-chart-legend .dashboard-legend-item[aria-pressed="true"] {
+    background: #ede9fe;
+    color: #5b21b6;
+    font-weight: 600;
+}
+
 .bpa-ulk-chart-legend .dashboard-legend-item:focus-visible {
     outline: 2px solid #7354c7;
     outline-offset: 1px;

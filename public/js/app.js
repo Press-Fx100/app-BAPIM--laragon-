@@ -2647,7 +2647,6 @@ function initializeBpaUppDashboardPages(root) {
                 ["uppRecipientStatusChart", "Status Penerima Bantuan", "pie", "Penerima"],
                 ["uppEmploymentStatusChart", "Status Pekerjaan", "horizontal", ""],
                 ["uppActivityStatusChart", "Status Aktiviti", "line", ""],
-                ["uppZakatStatusChart", "Status Bayar Zakat", "pie", "Penerima"],
                 ["uppUsahawan10kStatusChart", "Status Usahawan 10K", "pie", "Usahawan"]
             ].forEach(([id, label, type, centerLabel]) => {
                 const card = document.createElement("article");
