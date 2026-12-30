@@ -144,6 +144,7 @@ require_once __DIR__ . '/migrations/create_agensi_table.php';
 require_once __DIR__ . '/migrations/upgrade_agensi_sample_schema.php';
 require_once __DIR__ . '/migrations/seed_agensi_sample_rows.php';
 require_once __DIR__ . '/migrations/import_agensi_remaining_20261229.php';
+require_once __DIR__ . '/migrations/create_upa_participant_detail.php';
 
 try {
     $bpaProgramImportResult = importBpaProgramBigData2022To2025($pdo);
@@ -210,6 +211,14 @@ try {
     }
 } catch (Throwable $error) {
     error_log('ULK Tahap migration failed: ' . $error->getMessage());
+}
+
+try {
+    if (createBpaUpaParticipantDetailTable($pdo)) {
+        error_log('BPA UPA participant detail table created.');
+    }
+} catch (Throwable $error) {
+    error_log('BPA UPA participant detail table migration failed: ' . $error->getMessage());
 }
 
 try {

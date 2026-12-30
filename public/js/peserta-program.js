@@ -45,6 +45,9 @@
         ["ulkSstBelajarIkutBulanTahun", "PEMANTAUAN (BULAN/TAHUN KERJA)"],
         ["ulkStatusBayarIkutTuntutanBayaran", "STATUS BAYAR ZAKAT"]
     ];
+    const upaColumns = [
+        ["upaSsm", "SSM"]
+    ];
     const ulkModalFields = [
         { key: "ulkTahunKelulusanJkb", label: "Tahun Kelulusan JKB", span: 1 },
         { key: "ulkAgensiLatihan", label: "Agensi Latihan", span: 2 },
@@ -130,6 +133,9 @@
     let programsModalClosePromise = null;
     let isUlkUser = false;
     let canViewUlkDetails = false;
+    let isUpaUser = false;
+    let canViewUpaDetails = false;
+    let canEditUpaDetails = false;
     let filterMenuBuilt = false;
 
     const rowKey = row => {
@@ -166,6 +172,10 @@
         isUlkUser &&
         key !== "ulkProgram" &&
         ulkColumns.some(([field]) => field === key)
+    ) || (
+        canEditUpaDetails &&
+        selectedParticipantUnit === "UPA" &&
+        upaColumns.some(([field]) => field === key)
     );
     const escapeHtml = value => String(value ?? "")
         .replace(/&/g, "&amp;").replace(/</g, "&lt;")
@@ -223,12 +233,16 @@
             $(id)?.addEventListener("close", closeParticipantProgramSuggestions);
         });
         renderParticipantUlkFields($("participantAddUlkFields"), {}, true, null, true);
+        renderParticipantUpaFields($("participantAddUpaFields"), {}, true, null);
         rows = [];
         filteredRows = [];
         columns = [...baseColumns];
         const userUnit = String(window.appCurrentUser?.unit ?? "").toUpperCase();
         isUlkUser = userUnit === "ULK";
         canViewUlkDetails = isUlkUser;
+        isUpaUser = userUnit === "UPA";
+        canViewUpaDetails = isUpaUser;
+        canEditUpaDetails = isUpaUser;
         selectedParticipantUnit = $("participantUnitSelector")
             .querySelector(`[data-participant-unit="${userUnit}"]`)
             ? userUnit
@@ -251,7 +265,7 @@
         sortDirection = "asc";
         filters = {};
         const filterableColumns = new Set(
-            [...baseColumns, ...ulkColumns].map(([key]) => key)
+            [...baseColumns, ...ulkColumns, ...upaColumns].map(([key]) => key)
         );
         params.forEach((value, key) => {
             if (!value) return;
@@ -525,6 +539,9 @@
 
             isUlkUser = result.isUlkUser === true;
             canViewUlkDetails = result.includeUlkFields === true;
+            isUpaUser = result.isUpaUser === true;
+            canViewUpaDetails = result.includeUpaFields === true;
+            canEditUpaDetails = result.canEditUpaFields === true;
             if (!participantUnitSelectedByUser) {
                 const userUnit = String(window.appCurrentUser?.unit ?? "").toUpperCase();
                 const defaultUnit = $("participantUnitSelector")
@@ -578,7 +595,9 @@
         select.innerHTML = "";
         datasets.filter(dataset => dataset.filename &&
             String(dataset.dataset_type ?? dataset.datasetType ?? "").toLowerCase() === "peserta" &&
-            (!isUlkUser || String(dataset.unit_incharge ?? dataset.unitInCharge ?? "").toUpperCase() === "ULK"))
+        ((!isUlkUser && !isUpaUser)
+            || (isUlkUser && String(dataset.unit_incharge ?? dataset.unitInCharge ?? "").toUpperCase() === "ULK")
+            || (isUpaUser && String(dataset.unit_incharge ?? dataset.unitInCharge ?? "").toUpperCase() === "UPA")))
             .forEach(dataset => {
                 const option = document.createElement("option");
                 option.value = dataset.id;
@@ -591,6 +610,7 @@
 
     function syncAddUlkSection() {
         const section = $("participantAddUlkSection");
+        const upaSection = $("participantAddUpaSection");
         const statusInput = $("participantAddStatus");
         const statusLabel = $("participantAddForm")?.querySelector('label[for="participantAddStatus"]');
         const showUlkFields = isUlkUser && selectedParticipantUnit === "ULK";
@@ -605,6 +625,20 @@
         if (statusLabel) statusLabel.textContent = showUlkFields ? "Status Bayar Zakat" : "Status";
         if (!showUlkFields) {
             $("participantAddUlkFields")?.querySelectorAll("[data-participant-ulk-field]")
+                .forEach(input => { input.value = ""; });
+        }
+        const showUpaFields = canEditUpaDetails && selectedParticipantUnit === "UPA";
+        if (upaSection) upaSection.hidden = !showUpaFields;
+        if (showUpaFields) {
+            renderParticipantUpaFields(
+                $("participantAddUpaFields"),
+                {},
+                canEditUpaDetails,
+                null
+            );
+        }
+        if (!showUpaFields) {
+            $("participantAddUpaFields")?.querySelectorAll("[data-participant-upa-field]")
                 .forEach(input => { input.value = ""; });
         }
     }
@@ -773,6 +807,35 @@
         return values;
     }
 
+    function renderParticipantUpaFields(container, row, canEdit, onInput, inputId = "participantAddUpaSsm", span = 1) {
+        if (!container) return;
+        const field = document.createElement("div");
+        field.className = `participant-detail-field participant-detail-field--span-${span}`;
+        field.classList.add(
+            "participant-detail-field--checkbox",
+            "participant-detail-field--checkbox-inline"
+        );
+        if (inputId === "participantAddUpaSsm") {
+            field.classList.add("participant-detail-field--new-row");
+        }
+        const name = document.createElement("label");
+        name.htmlFor = inputId;
+        name.textContent = "SSM";
+        const input = document.createElement("input");
+        input.id = inputId;
+        input.type = "checkbox";
+        input.className = "participant-detail-checkbox-input";
+        input.dataset.participantUpaField = "upaSsm";
+        input.checked = isCheckedValue(row.upaSsm);
+        input.disabled = !canEdit;
+        input.setAttribute("aria-label", "SSM");
+        input.addEventListener("change", () => {
+            onInput?.("upaSsm", input.checked ? "TRUE" : "FALSE");
+        });
+        field.append(name, input);
+        container.replaceChildren(field);
+    }
+
     function toggleMenu(event, menuId, otherId) {
         event.stopPropagation();
         $(otherId).classList.remove("show");
@@ -923,9 +986,19 @@
     }
 
     function updateParticipantTableColumns() {
-        const nextColumns = canViewUlkDetails && selectedParticipantUnit === "ULK"
-            ? [...baseColumns, ...ulkColumns]
-            : [...baseColumns];
+        let additionalColumns = [];
+        if (canViewUlkDetails && selectedParticipantUnit === "ULK") {
+            additionalColumns = ulkColumns;
+        } else if (canViewUpaDetails && selectedParticipantUnit === "UPA") {
+            additionalColumns = upaColumns;
+        }
+        const nextColumns = [...baseColumns];
+        if (selectedParticipantUnit === "UPA" && additionalColumns.length) {
+            const catatanIndex = nextColumns.findIndex(([key]) => key === "catatan");
+            nextColumns.splice(catatanIndex >= 0 ? catatanIndex : nextColumns.length, 0, ...additionalColumns);
+        } else {
+            nextColumns.push(...additionalColumns);
+        }
         if (nextColumns.length === columns.length
             && nextColumns.every(([key], index) => key === columns[index][0])) {
             return false;
@@ -1056,6 +1129,16 @@
                     checkbox.disabled = !editable(key);
                     checkbox.dataset.participantCheckbox = key;
                     checkbox.setAttribute("aria-label", "SST & Aku Janji");
+                    td.classList.add("participant-checkbox-cell");
+                    td.appendChild(checkbox);
+            } else if (key === "upaSsm") {
+                    const checkbox = document.createElement("input");
+                    checkbox.type = "checkbox";
+                    checkbox.className = "participant-inline-checkbox";
+                    checkbox.checked = isCheckedValue(cellValue(row, key));
+                    checkbox.disabled = !editable(key);
+                    checkbox.dataset.participantCheckbox = key;
+                    checkbox.setAttribute("aria-label", "SSM");
                     td.classList.add("participant-checkbox-cell");
                     td.appendChild(checkbox);
                 } else if (key === "jumlahProgram") {
@@ -1211,6 +1294,17 @@
                 applyFilters();
             },
             true
+        );
+        const upaSection = $("participantListUpaSection");
+        if (upaSection) upaSection.hidden =
+            !canViewUpaDetails || selectedParticipantUnit !== "UPA";
+        renderParticipantUpaFields(
+            $("participantListUpaFields"),
+            row,
+            canEditUpaDetails && canEdit,
+            (key, value) => persistChange(programsModalRow, key, value, isCheckedValue(row[key]) ? "TRUE" : "FALSE"),
+            "participantListUpaSsm",
+            4
         );
         list.replaceChildren();
         list.classList.toggle("is-editing", canEdit);
@@ -2469,6 +2563,9 @@
         };
         if (!$("participantAddUlkSection").hidden) {
             Object.assign(changes, participantUlkFormValues($("participantAddForm")));
+        }
+        if (!$("participantAddUpaSection").hidden) {
+            changes.upaSsm = $("participantAddUpaSsm").checked ? "TRUE" : "FALSE";
         }
         try {
             const response = await fetch("/api/peserta-program/records", {

@@ -2818,6 +2818,188 @@ function initializeBpaUppDashboardPages(root) {
     }
 }
 
+function createUpaAdditionalParticipantChartGrid() {
+    const charts = [
+        [
+            "upaParticipantSsmChart",
+            "Jumlah Mengikut SSM",
+            "Bilangan peserta mengikut status SSM.",
+            "doughnut"
+        ],
+        [
+            "upaParticipantSsmProgramChart",
+            "Jumlah SSM Mengikut Program",
+            "Bilangan peserta dengan SSM mengikut program.",
+            "horizontal"
+        ]
+    ];
+    const section = document.createElement("section");
+    section.className = "bpa-ulk-additional-chart-section bpa-upa-additional-chart-section";
+    section.setAttribute("aria-labelledby", "upaAdditionalChartsTitle");
+
+    const titleSection = document.createElement("div");
+    titleSection.className = "bpa-upp-dashboard-title";
+    const titleCopy = document.createElement("div");
+    titleCopy.className = "bpa-upp-dashboard-title-copy";
+    const title = document.createElement("h4");
+    title.id = "upaAdditionalChartsTitle";
+    title.textContent = "LAPORAN PESERTA PENGURUSAN AGRO";
+    const subtitle = document.createElement("p");
+    subtitle.textContent =
+        "Ringkasan taburan peserta mengikut status SSM dan program.";
+    titleCopy.append(title, subtitle);
+    titleSection.append(titleCopy);
+
+    const grid = document.createElement("div");
+    grid.className = "bpa-ulk-additional-chart-grid bpa-upa-additional-chart-grid";
+    grid.setAttribute("aria-label", "Carta tambahan peserta UPA");
+
+    charts.forEach(([canvasId, chartTitle, descriptionText, chartType]) => {
+        const card = document.createElement("article");
+        card.className = [
+            "content-card",
+            "chart-card",
+            "bpa-ulk-additional-chart-card",
+            chartType === "doughnut"
+                ? "bpa-upa-ssm-chart-card"
+                : "bpa-upa-ssm-program-chart-card"
+        ].join(" ");
+        const header = document.createElement("div");
+        header.className = "card-header-custom";
+        const copy = document.createElement("div");
+        const heading = document.createElement("h5");
+        heading.textContent = chartTitle;
+        const description = document.createElement("span");
+        description.textContent = descriptionText;
+        copy.append(heading, description);
+        header.append(copy);
+
+        const wrapper = document.createElement("div");
+        wrapper.className = "bpa-ulk-chart-wrapper";
+        const canvas = document.createElement("canvas");
+        canvas.id = canvasId;
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", chartTitle);
+        wrapper.append(canvas);
+        card.append(header, wrapper);
+
+        if (chartType === "doughnut") {
+            const center = document.createElement("div");
+            center.className = "pie-center";
+            const total = document.createElement("div");
+            total.className = "pie-center-number";
+            total.dataset.upaChartTotal = canvasId;
+            total.textContent = "0";
+            const label = document.createElement("div");
+            label.className = "pie-center-label";
+            label.textContent = "Peserta";
+            center.append(total, label);
+            wrapper.append(center);
+        }
+
+        const legend = document.createElement("div");
+        legend.className = "chart-legend bpa-ulk-chart-legend";
+        legend.dataset.upaChartLegend = canvasId;
+        legend.setAttribute("role", "list");
+        legend.setAttribute("aria-label", `${chartTitle}: peserta mengikut kategori`);
+        card.append(legend);
+        grid.append(card);
+    });
+
+    section.append(titleSection, grid);
+    return section;
+}
+
+function createUakAdditionalParticipantChartGrid() {
+    const charts = [
+        [
+            "uakParticipantAsnafChart",
+            "Jumlah Mengikut Kategori Asnaf",
+            "Bilangan peserta mengikut kategori asnaf.",
+            "doughnut"
+        ],
+        [
+            "uakParticipantAssistanceChart",
+            "Jumlah Mengikut Jenis Bantuan",
+            "Bilangan peserta mengikut jenis bantuan.",
+            "bar"
+        ]
+    ];
+    const section = document.createElement("section");
+    section.className = "bpa-ulk-additional-chart-section bpa-uak-additional-chart-section";
+    section.setAttribute("aria-labelledby", "uakAdditionalChartsTitle");
+
+    const titleSection = document.createElement("div");
+    titleSection.className = "bpa-upp-dashboard-title";
+    const titleCopy = document.createElement("div");
+    titleCopy.className = "bpa-upp-dashboard-title-copy";
+    const title = document.createElement("h4");
+    title.id = "uakAdditionalChartsTitle";
+    title.textContent = "LAPORAN PESERTA AKADEMIK DAN KEROHANIAN";
+    const subtitle = document.createElement("p");
+    subtitle.textContent =
+        "Ringkasan taburan peserta mengikut kategori asnaf dan jenis bantuan.";
+    titleCopy.append(title, subtitle);
+    titleSection.append(titleCopy);
+
+    const grid = document.createElement("div");
+    grid.className = "bpa-ulk-additional-chart-grid bpa-uak-additional-chart-grid";
+    grid.setAttribute("aria-label", "Carta tambahan peserta UAK");
+
+    charts.forEach(([canvasId, chartTitle, descriptionText, chartType]) => {
+        const card = document.createElement("article");
+        card.className = [
+            "content-card",
+            "chart-card",
+            "bpa-ulk-additional-chart-card",
+            chartType === "doughnut" ? "bpa-uak-asnaf-chart-card" : "bpa-uak-assistance-chart-card"
+        ].join(" ");
+        const header = document.createElement("div");
+        header.className = "card-header-custom";
+        const copy = document.createElement("div");
+        const heading = document.createElement("h5");
+        heading.textContent = chartTitle;
+        const description = document.createElement("span");
+        description.textContent = descriptionText;
+        copy.append(heading, description);
+        header.append(copy);
+
+        const wrapper = document.createElement("div");
+        wrapper.className = "bpa-ulk-chart-wrapper";
+        const canvas = document.createElement("canvas");
+        canvas.id = canvasId;
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", chartTitle);
+        wrapper.append(canvas);
+        card.append(header, wrapper);
+
+        if (chartType === "doughnut") {
+            const center = document.createElement("div");
+            center.className = "pie-center";
+            const total = document.createElement("div");
+            total.className = "pie-center-number";
+            total.dataset.uakChartTotal = canvasId;
+            total.textContent = "0";
+            const label = document.createElement("div");
+            label.className = "pie-center-label";
+            label.textContent = "Peserta";
+            center.append(total, label);
+            wrapper.append(center);
+        }
+
+        const legend = document.createElement("div");
+        legend.className = "chart-legend bpa-ulk-chart-legend";
+        legend.dataset.uakChartLegend = canvasId;
+        legend.setAttribute("role", "list");
+        legend.setAttribute("aria-label", `${chartTitle}: peserta mengikut kategori`);
+        card.append(legend);
+        grid.append(card);
+    });
+
+    section.append(titleSection, grid);
+    return section;
+}
+
 function createUlkAdditionalParticipantChartGrid() {
     const charts = [
         [
@@ -3125,6 +3307,10 @@ async function initializeBpaUnitParticipantCharts(
         participantPage.append(section);
         if (unit === "ULK") {
             participantPage.append(createUlkAdditionalParticipantChartGrid());
+        } else if (unit === "UAK") {
+            participantPage.append(createUakAdditionalParticipantChartGrid());
+        } else if (unit === "UPA") {
+            participantPage.append(createUpaAdditionalParticipantChartGrid());
         }
         dashboardContainer.dataset.dashboardUnit = unit;
 
@@ -3173,6 +3359,12 @@ async function initializeBpaUnitParticipantCharts(
         );
         if (unit === "ULK") {
             window.renderUlkParticipantCharts?.();
+        }
+        if (unit === "UAK") {
+            window.renderUakParticipantCharts?.();
+        }
+        if (unit === "UPA") {
+            window.renderUpaParticipantCharts?.();
         }
         if (animateUnitTransition && participantYears.hasParticipantData) {
             await new Promise(resolve => window.requestAnimationFrame(resolve));

@@ -27,6 +27,8 @@ const UPP_PARTICIPANT_DASHBOARD_CACHE_TTL_MS = 10 * 60 * 1000;
 const unitParticipantRowsCache = new Map();
 const unitParticipantRowsPromises = new Map();
 let ulkParticipantRecords = [];
+let uakParticipantRecords = [];
+let upaParticipantRecords = [];
 let ulkParticipantStartYearByIdentity = new Map();
 let ulkParticipantBatchByIdentity = new Map();
 let ulkParticipantChartEntranceObserver = null;
@@ -507,6 +509,12 @@ window.initializeUnitDashboardParticipantCharts = async (
     const participants = await loadUnitDashboardParticipantRows(requestedUnit);
 
     setUlkParticipantRecords(participants);
+    uakParticipantRecords = requestedUnit === "UAK"
+        ? participants
+        : uakParticipantRecords;
+    upaParticipantRecords = requestedUnit === "UPA"
+        ? participants
+        : upaParticipantRecords;
     participantRows = mapParticipantDashboardRows(participants);
     participantRowsLoaded = requestedUnit === "BPA";
     participantRowsVersion += 1;
@@ -614,6 +622,12 @@ window.updateUnitDashboardParticipantYear = (unit, year) => {
     if (barCanvas) barCanvas.hidden = !hasParticipantData;
     if (barNoData) barNoData.hidden = hasParticipantData;
     if (legendSection) legendSection.hidden = !hasParticipantData;
+    if (selectedUnit === "UAK") {
+        window.renderUakParticipantCharts?.();
+    }
+    if (selectedUnit === "UPA") {
+        window.renderUpaParticipantCharts?.();
+    }
 };
 
 function updateDashboardClock() {
@@ -3079,6 +3093,311 @@ function observeUlkParticipantChartEntrance(chart) {
 
     ulkParticipantChartEntranceObserver.observe(card);
 }
+
+function getUakParticipantCategoryEntries(field) {
+    const counts = new Map();
+    uakParticipantRecords.forEach(participant => {
+        const value = String(participant[field] ?? "").trim();
+        if (!value) return;
+        const label = value.toLocaleUpperCase();
+        counts.set(label, (counts.get(label) || 0) + 1);
+    });
+    return [...counts.entries()].sort(
+        (left, right) => right[1] - left[1] || left[0].localeCompare(right[0])
+    );
+}
+
+function renderUakParticipantCharts() {
+    const chartGrid = document.querySelector(
+        ".bpa-unit-dashboard-page--participants .bpa-uak-additional-chart-grid"
+    );
+    if (!chartGrid || !window.Chart) return;
+
+    const definitions = [
+        {
+            id: "uakParticipantAsnafChart",
+            type: "doughnut",
+            filterField: "asnaf",
+            entries: getUakParticipantCategoryEntries("asnaf")
+        },
+        {
+            id: "uakParticipantAssistanceChart",
+            type: "bar",
+            filterField: "jenisBantuan",
+            entries: getUakParticipantCategoryEntries("jenisBantuan")
+        }
+    ];
+
+    definitions.forEach(definition => {
+        const canvas = chartGrid.querySelector(`#${definition.id}`);
+        if (!canvas) return;
+
+        const labels = definition.entries.map(([label]) => label);
+        const values = definition.entries.map(([, count]) => count);
+        const colors = chartColors(labels, "participants");
+        const total = values.reduce((sum, value) => sum + value, 0);
+        const isPie = definition.type === "doughnut";
+        const pieTotal = chartGrid.querySelector(
+            `[data-uak-chart-total="${definition.id}"]`
+        );
+        if (pieTotal) pieTotal.textContent = total.toLocaleString();
+
+        const legend = chartGrid.querySelector(
+            `[data-uak-chart-legend="${definition.id}"]`
+        );
+        if (legend) {
+            legend.replaceChildren();
+            definition.entries.forEach(([label, count], index) => {
+                const item = document.createElement("div");
+                item.setAttribute("role", "listitem");
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "legend-item dashboard-legend-item";
+                button.addEventListener("click", () => {
+                    const params = new URLSearchParams({
+                        unit: "UAK",
+                        [definition.filterField]: label
+                    });
+                    window.dispatchEvent(new CustomEvent("app:navigate", {
+                        detail: { url: `/peserta-program?${params.toString()}` }
+                    }));
+                });
+                const dot = document.createElement("span");
+                dot.className = "legend-dot";
+                dot.style.backgroundColor = colors[index];
+                const text = document.createElement("span");
+                text.textContent = label;
+                const countLabel = document.createElement("span");
+                countLabel.className = "legend-count";
+                countLabel.textContent = isPie
+                    ? `${total ? (count / total * 100).toFixed(1) : "0.0"}% (${count.toLocaleString()})`
+                    : count.toLocaleString();
+                button.append(dot, text, countLabel);
+                item.append(button);
+                legend.append(item);
+            });
+        }
+
+        const existingChart = window.Chart.getChart(canvas);
+        existingChart?.destroy();
+        const chart = new window.Chart(canvas, {
+            type: definition.type,
+            data: {
+                labels,
+                datasets: [{
+                    label: "Bilangan peserta",
+                    data: values,
+                    backgroundColor: isPie ? colors : colors,
+                    borderColor: isPie ? "#ffffff" : colors,
+                    borderWidth: isPie ? 3 : 0,
+                    hoverOffset: isPie ? 12 : undefined
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                indexAxis: isPie ? undefined : "y",
+                cutout: isPie ? "64%" : undefined,
+                animation: { duration: isPie ? 1100 : 1300, easing: "easeOutCubic" },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: context => {
+                                const value = context.parsed;
+                                const count = typeof value === "number"
+                                    ? value
+                                    : (value.x ?? value.y ?? 0);
+                                if (isPie) {
+                                    const percentage = total
+                                        ? (count / total * 100).toFixed(1)
+                                        : "0.0";
+                                    return `Peratusan: ${percentage}% (${count.toLocaleString()})`;
+                                }
+                                return `Bilangan: ${count.toLocaleString()}`;
+                            }
+                        }
+                    }
+                },
+                scales: isPie ? undefined : {
+                    x: {
+                        beginAtZero: true,
+                        grid: { color: "rgba(148, 163, 184, .2)" },
+                        ticks: { precision: 0, font: { size: 10 } }
+                    },
+                    y: {
+                        beginAtZero: false,
+                        grid: { display: false },
+                        ticks: { autoSkip: false, font: { size: 10 } }
+                    }
+                },
+                onClick: (event, elements) => {
+                    const entry = definition.entries[elements[0]?.index];
+                    if (!entry) return;
+                    const params = new URLSearchParams({
+                        unit: "UAK",
+                        [definition.filterField]: entry[0]
+                    });
+                    window.dispatchEvent(new CustomEvent("app:navigate", {
+                        detail: { url: `/peserta-program?${params.toString()}` }
+                    }));
+                }
+            },
+            plugins: [dashboardChartTooltipPlugin]
+        });
+        if (chart) canvas.closest(".bpa-ulk-additional-chart-card")?.classList.remove("bpa-ulk-chart-pending");
+    });
+}
+
+window.renderUakParticipantCharts = renderUakParticipantCharts;
+
+function renderUpaParticipantCharts() {
+    const chartGrid = document.querySelector(
+        ".bpa-unit-dashboard-page--participants .bpa-upa-additional-chart-grid"
+    );
+    if (!chartGrid || !window.Chart) return;
+
+    const ssmCounts = new Map([
+        ["ADA SSM", 0],
+        ["TIADA SSM", 0]
+    ]);
+    const ssmByProgram = new Map();
+    upaParticipantRecords.forEach(participant => {
+        const hasSsm = ["TRUE", "1", "YES", "YA"].includes(
+            String(participant.upaSsm ?? "").trim().toUpperCase()
+        );
+        ssmCounts.set(hasSsm ? "ADA SSM" : "TIADA SSM",
+            (ssmCounts.get(hasSsm ? "ADA SSM" : "TIADA SSM") || 0) + 1);
+        if (!hasSsm) return;
+        const programs = Array.isArray(participant.programs)
+            ? participant.programs
+            : String(participant.programs ?? "").split(",");
+        programs.map(program => String(program).trim()).filter(Boolean).forEach(program => {
+            ssmByProgram.set(program, (ssmByProgram.get(program) || 0) + 1);
+        });
+    });
+
+    const ssmEntries = [...ssmCounts.entries()].filter(([, count]) => count > 0);
+    const programEntries = [...ssmByProgram.entries()].sort(
+        (left, right) => right[1] - left[1] ||
+            left[0].localeCompare(right[0], undefined, { numeric: true })
+    );
+    const definitions = [
+        {
+            id: "upaParticipantSsmChart",
+            type: "doughnut",
+            entries: ssmEntries,
+            legendType: "pie"
+        },
+        {
+            id: "upaParticipantSsmProgramChart",
+            type: "bar",
+            entries: programEntries,
+            legendType: "bar"
+        }
+    ];
+
+    definitions.forEach(definition => {
+        const canvas = chartGrid.querySelector(`#${definition.id}`);
+        if (!canvas) return;
+
+        const labels = definition.entries.map(([label]) => label);
+        const values = definition.entries.map(([, count]) => count);
+        const colors = chartColors(labels, "participants");
+        const total = values.reduce((sum, value) => sum + value, 0);
+        const isPie = definition.type === "doughnut";
+        const pieTotal = chartGrid.querySelector(
+            `[data-upa-chart-total="${definition.id}"]`
+        );
+        if (pieTotal) pieTotal.textContent = total.toLocaleString();
+
+        const legend = chartGrid.querySelector(
+            `[data-upa-chart-legend="${definition.id}"]`
+        );
+        if (legend) {
+            legend.replaceChildren();
+            definition.entries.forEach(([label, count], index) => {
+                const item = document.createElement("div");
+                item.setAttribute("role", "listitem");
+                const legendItem = document.createElement("span");
+                legendItem.className = "legend-item dashboard-legend-item";
+                const dot = document.createElement("span");
+                dot.className = "legend-dot";
+                dot.style.backgroundColor = colors[index];
+                const text = document.createElement("span");
+                text.textContent = label;
+                const countLabel = document.createElement("span");
+                countLabel.className = "legend-count";
+                countLabel.textContent = isPie
+                    ? `${total ? (count / total * 100).toFixed(1) : "0.0"}% (${count.toLocaleString()})`
+                    : count.toLocaleString();
+                legendItem.append(dot, text, countLabel);
+                item.append(legendItem);
+                legend.append(item);
+            });
+        }
+
+        const existingChart = window.Chart.getChart(canvas);
+        existingChart?.destroy();
+        const chart = new window.Chart(canvas, {
+            type: definition.type,
+            data: {
+                labels,
+                datasets: [{
+                    label: "Bilangan peserta",
+                    data: values,
+                    backgroundColor: colors,
+                    borderColor: isPie ? "#ffffff" : colors,
+                    borderWidth: isPie ? 3 : 0,
+                    hoverOffset: isPie ? 12 : undefined
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                indexAxis: isPie ? undefined : "y",
+                cutout: isPie ? "64%" : undefined,
+                animation: { duration: isPie ? 1100 : 1300, easing: "easeOutCubic" },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: context => {
+                                const parsed = context.parsed;
+                                const count = typeof parsed === "number"
+                                    ? parsed
+                                    : (parsed.x ?? parsed.y ?? 0);
+                                if (isPie) {
+                                    const percentage = total
+                                        ? (count / total * 100).toFixed(1)
+                                        : "0.0";
+                                    return `Peratusan: ${percentage}% (${count.toLocaleString()})`;
+                                }
+                                return `Bilangan SSM: ${count.toLocaleString()}`;
+                            }
+                        }
+                    }
+                },
+                scales: isPie ? undefined : {
+                    x: {
+                        beginAtZero: true,
+                        grid: { color: "rgba(148, 163, 184, .2)" },
+                        ticks: { precision: 0, font: { size: 10 } }
+                    },
+                    y: {
+                        beginAtZero: false,
+                        grid: { display: false },
+                        ticks: { autoSkip: false, font: { size: 10 } }
+                    }
+                }
+            },
+            plugins: [dashboardChartTooltipPlugin]
+        });
+        if (chart) canvas.closest(".bpa-ulk-additional-chart-card")?.classList.remove("bpa-ulk-chart-pending");
+    });
+}
+
+window.renderUpaParticipantCharts = renderUpaParticipantCharts;
 
 function renderUlkParticipantCharts() {
     const chartGrid = document.querySelector(

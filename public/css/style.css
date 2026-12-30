@@ -1939,6 +1939,22 @@
     flex-direction: column;
 }
 
+.bpa-uak-asnaf-chart-card {
+    grid-column: span 2;
+}
+
+.bpa-uak-assistance-chart-card {
+    grid-column: span 4;
+}
+
+.bpa-upa-ssm-chart-card {
+    grid-column: span 2;
+}
+
+.bpa-upa-ssm-program-chart-card {
+    grid-column: span 4;
+}
+
 .bpa-ulk-additional-chart-card.bpa-ulk-chart-pending .bpa-ulk-chart-wrapper,
 .bpa-ulk-additional-chart-card.bpa-ulk-chart-pending .bpa-ulk-chart-legend {
     visibility: hidden;
