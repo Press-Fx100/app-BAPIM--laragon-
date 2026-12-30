@@ -5575,6 +5575,7 @@ function prepareBpaUnitProgramModal(dialog, mode) {
         const participantList = cardBody.querySelector("[data-program-participants]");
         let status = "";
         let year = "";
+        let siriBatch = "";
         let currentSection = "";
         const programFields = [];
         const financialFields = [];
@@ -5617,6 +5618,16 @@ function prepareBpaUnitProgramModal(dialog, mode) {
             }
             if (fieldName === "tahun") {
                 year = year || value;
+                field.remove();
+                return;
+            }
+            if (
+                fieldName === "siribatch"
+                || fieldName === "sirbatch"
+                || fieldName.includes("siribatch")
+                || fieldName.includes("sirbatch")
+            ) {
+                siriBatch = siriBatch || value;
                 field.remove();
                 return;
             }
@@ -5697,6 +5708,17 @@ function prepareBpaUnitProgramModal(dialog, mode) {
             yearBadge.className = "badge bpa-unit-program-detail-year-badge";
             yearBadge.textContent = `Tahun ${year}`;
             metadata.append(yearBadge);
+        }
+        if (
+            siriBatch
+            && !["-", "N/A", "TIADA", "TIDAK DINYATAKAN"].includes(
+                siriBatch.trim().toUpperCase()
+            )
+        ) {
+            const siriBatchBadge = document.createElement("span");
+            siriBatchBadge.className = "badge bpa-unit-program-detail-siri-batch-badge";
+            siriBatchBadge.textContent = `Siri/Batch ${siriBatch}`;
+            metadata.append(siriBatchBadge);
         }
 
         const createSection = (heading, iconName) => {
