@@ -143,6 +143,7 @@ require_once __DIR__ . '/migrations/add_ulk_tahap.php';
 require_once __DIR__ . '/migrations/create_agensi_table.php';
 require_once __DIR__ . '/migrations/upgrade_agensi_sample_schema.php';
 require_once __DIR__ . '/migrations/seed_agensi_sample_rows.php';
+require_once __DIR__ . '/migrations/import_agensi_remaining_20261229.php';
 
 try {
     $bpaProgramImportResult = importBpaProgramBigData2022To2025($pdo);
@@ -234,6 +235,15 @@ try {
     }
 } catch (Throwable $error) {
     error_log('BPA Agensi sample data seed failed: ' . $error->getMessage());
+}
+
+try {
+    $agensiRemainingRowsInserted = importBpaAgensiRemaining20261229($pdo);
+    if ($agensiRemainingRowsInserted > 0) {
+        error_log('BPA Agensi workbook rows inserted: ' . $agensiRemainingRowsInserted);
+    }
+} catch (Throwable $error) {
+    error_log('BPA Agensi workbook import failed: ' . $error->getMessage());
 }
 
 function ensureBpaSkuUnitPositionSchema(PDO $pdo): void

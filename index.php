@@ -513,6 +513,7 @@ function isNavigableBpaPagePath(string $path): bool
         '/bpa/admin/dashboard_admin_export_pdf',
         '/bpa/admin/sku_export_excel',
         '/bpa/admin/sku_export_pdf',
+        '/bpa/admin/agensi_export_excel',
         '/bpa/laporan/program_list',
         '/bpa/laporan/program_export_excel',
         '/bpa/laporan/program_export_pdf',
@@ -2753,7 +2754,10 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             $dashboardUnitScope = [$requestedUnit];
         }
         $isUlkUser = strtoupper(trim((string)($user['unit'] ?? ''))) === 'ULK';
-        $ulkApiFields = $isUlkUser ? participantUlkDetailApiFields() : [];
+        $includeUlkApiFields = $isUlkUser ||
+            $requestedUnit === 'ULK' ||
+            ($dashboardUnitScope !== null && in_array('ULK', $dashboardUnitScope, true));
+        $ulkApiFields = $includeUlkApiFields ? participantUlkDetailApiFields() : [];
         $ulkSelect = '';
         foreach ($ulkApiFields as $apiKey => $column) {
             $ulkSelect .= ', ulk.`' . $column . '` AS `' . $apiKey . '`';
@@ -2769,7 +2773,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         $statement = $pdo->prepare(
             'SELECT record.*, dataset.filename, dataset.unit_incharge' . $ulkSelect .
             ' FROM participant_records AS record JOIN datasets AS dataset ON dataset.id = record.dataset_id' .
-            ($isUlkUser ? ' LEFT JOIN participant_ulk_detail AS ulk ON ulk.participant_record_id = record.id' : '') .
+            ($includeUlkApiFields ? ' LEFT JOIN participant_ulk_detail AS ulk ON ulk.participant_record_id = record.id' : '') .
             ' WHERE record.deleted_at IS NULL' . $unitScopeSql .
             ' ORDER BY dataset.updated_at DESC, (record.source_row_index IS NULL) ASC, record.source_row_index ASC, record.id ASC'
         );
@@ -2798,7 +2802,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                     'sourceFiles' => [],
                     'sourceRecords' => [],
                 ];
-                if ($isUlkUser) {
+                if ($includeUlkApiFields) {
                     foreach (array_keys($ulkApiFields) as $apiKey) {
                         $participants[$identity][$apiKey] = '';
                     }
@@ -2822,7 +2826,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             if ($unit === '') {
                 $unit = trim((string)$row['unit']);
             }
-            if ($isUlkUser && strtoupper(trim((string)($row['unit_incharge'] ?? ''))) === 'ULK') {
+            if ($includeUlkApiFields && strtoupper(trim((string)($row['unit_incharge'] ?? ''))) === 'ULK') {
                 foreach ($ulkApiFields as $apiKey => $_column) {
                     $value = trim((string)($row[$apiKey] ?? ''));
                     if ($participants[$identity][$apiKey] === '' && $value !== '') {
@@ -2884,14 +2888,19 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 'datasetId' => $item['sourceRecords'][0]['datasetId'] ?? null,
                 'sourceRecords' => $item['sourceRecords'],
             ];
-            if ($isUlkUser) {
+            if ($includeUlkApiFields) {
                 foreach (array_keys($ulkApiFields) as $apiKey) {
                     $outputRow[$apiKey] = $item[$apiKey] ?? '';
                 }
             }
             $output[] = $outputRow;
         }
-        jsonResponse(['success' => true, 'participants' => $output, 'isUlkUser' => $isUlkUser]);
+        jsonResponse([
+            'success' => true,
+            'participants' => $output,
+            'isUlkUser' => $isUlkUser,
+            'includeUlkFields' => $includeUlkApiFields,
+        ]);
     }
     if ($path === '/api/usahawan-10k' && $method === 'GET') {
         $user = requireApiUser($pdo);

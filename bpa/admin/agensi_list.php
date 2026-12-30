@@ -126,7 +126,7 @@ $statement = $pdo->prepare(
     'SELECT a.*
      FROM agensi a
      WHERE ' . implode(' AND ', $conditions) . '
-     ORDER BY a.code_syarikat, a.agensi_id'
+     ORDER BY CAST(a.code_syarikat AS UNSIGNED), a.agensi_id'
 );
 $statement->execute($params);
 $records = $statement->fetchAll(PDO::FETCH_ASSOC);
@@ -141,6 +141,33 @@ $escape = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOT
       <h4 class="fw-bold mb-0">Kerjasama Agensi</h4>
       <small class="text-muted">Senarai agensi dan syarikat yang terlibat dalam program.</small>
     </div>
+
+    <script data-bpa-page-script>
+    document.querySelectorAll('a[href*="/bpa/admin/agensi_export_excel"]').forEach(link => {
+        link.addEventListener("click", async event => {
+            event.preventDefault();
+            let downloadUrl;
+            try {
+                const response = await fetch(link.href, { credentials: "same-origin" });
+                if (!response.ok) throw new Error("Eksport Excel Agensi gagal.");
+                const blob = await response.blob();
+                downloadUrl = URL.createObjectURL(blob);
+                const download = document.createElement("a");
+                download.href = downloadUrl;
+                download.download = "Kerjasama_Agensi_" +
+                    new Date().toISOString().slice(0, 10) + ".xlsx";
+                document.body.appendChild(download);
+                download.click();
+                download.remove();
+                window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+            } catch (error) {
+                if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+                console.error("Eksport Excel Agensi gagal.", error);
+                window.alert("Eksport Excel Agensi gagal. Sila cuba lagi.");
+            }
+        });
+    });
+    </script>
     <div class="sku-page-actions" aria-label="Tindakan senarai Agensi">
       <?php if ($canManageAgensi): ?>
         <a href="/bpa/admin/agensi_add.php" class="sku-list-action sku-list-action--primary">
@@ -148,16 +175,12 @@ $escape = static fn($value): string => htmlspecialchars((string)$value, ENT_QUOT
           <span>Tambah</span>
         </a>
       <?php endif; ?>
-      <button type="button" class="sku-list-action sku-list-action--excel"
-              disabled title="Eksport akan tersedia kemudian">
+      <a class="sku-list-action sku-list-action--excel"
+         href="/bpa/admin/agensi_export_excel.php?<?= http_build_query($_GET) ?>"
+         download="Kerjasama_Agensi.xlsx">
         <span class="sku-list-action-icon"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i></span>
         <span>Excel</span>
-      </button>
-      <button type="button" class="sku-list-action sku-list-action--pdf"
-              disabled title="Eksport akan tersedia kemudian">
-        <span class="sku-list-action-icon"><i class="bi bi-file-earmark-pdf-fill" aria-hidden="true"></i></span>
-        <span>PDF</span>
-      </button>
+      </a>
       <a href="/bpa/admin/dashboard_admin.php" data-app-navigation class="sku-list-action">
         <span class="sku-list-action-icon"><i class="bi bi-grid-1x2" aria-hidden="true"></i></span>
         <span>Dashboard</span>

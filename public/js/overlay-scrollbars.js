@@ -273,6 +273,12 @@
             let needsUpdate = false;
             mutations.forEach(mutation => {
                 if (mutation.type === "attributes") {
+                    if (
+                        mutation.target === document.body &&
+                        mutation.attributeName === "class"
+                    ) {
+                        return;
+                    }
                     if (!mutation.target.classList.contains("app-overlay-scrollbar")
                         && !mutation.target.classList.contains("app-overlay-scrollbar-thumb")) {
                         syncElement(mutation.target);

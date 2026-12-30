@@ -129,6 +129,7 @@
     let programsRenamePromptPromise = null;
     let programsModalClosePromise = null;
     let isUlkUser = false;
+    let canViewUlkDetails = false;
     let filterMenuBuilt = false;
 
     const rowKey = row => {
@@ -227,6 +228,7 @@
         columns = [...baseColumns];
         const userUnit = String(window.appCurrentUser?.unit ?? "").toUpperCase();
         isUlkUser = userUnit === "ULK";
+        canViewUlkDetails = isUlkUser;
         selectedParticipantUnit = $("participantUnitSelector")
             .querySelector(`[data-participant-unit="${userUnit}"]`)
             ? userUnit
@@ -522,6 +524,7 @@
             if (requestSequence !== participantLoadSequence) return;
 
             isUlkUser = result.isUlkUser === true;
+            canViewUlkDetails = result.includeUlkFields === true;
             if (!participantUnitSelectedByUser) {
                 const userUnit = String(window.appCurrentUser?.unit ?? "").toUpperCase();
                 const defaultUnit = $("participantUnitSelector")
@@ -920,7 +923,7 @@
     }
 
     function updateParticipantTableColumns() {
-        const nextColumns = isUlkUser && selectedParticipantUnit === "ULK"
+        const nextColumns = canViewUlkDetails && selectedParticipantUnit === "ULK"
             ? [...baseColumns, ...ulkColumns]
             : [...baseColumns];
         if (nextColumns.length === columns.length
@@ -1161,7 +1164,7 @@
             ["kadPengenalan", "Kad Pengenalan", 1],
             ["telefon", "Telefon", 1],
             ["ketegori", "Kategori", 1],
-            ...(isUlkUser
+            ...(canViewUlkDetails && selectedParticipantUnit === "ULK"
                 ? [["ulkStatusBayarIkutTuntutanBayaran", "Status Bayar Zakat", 1]]
                 : [["status", "Status", 1]]),
             ["asnaf", "Asnaf", 1],
@@ -1195,7 +1198,7 @@
         }));
         const ulkSection = $("participantListUlkSection");
         if (ulkSection) ulkSection.hidden =
-            !isUlkUser || selectedParticipantUnit !== "ULK";
+            !canViewUlkDetails || selectedParticipantUnit !== "ULK";
         renderParticipantUlkFields(
             $("participantListUlkFields"),
             row,

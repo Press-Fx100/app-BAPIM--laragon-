@@ -11005,19 +11005,19 @@ body {
 .sidebar {
     width: var(--sidebar-current-width);
     overflow: hidden;
+    contain: layout paint;
+    will-change: width;
     transition: width .25s ease;
 }
 
 .main-content {
     width: calc(100% - var(--sidebar-current-width));
     margin-left: var(--sidebar-current-width);
-    transition: width .25s ease, margin-left .25s ease;
 }
 
 .topbar {
     left: var(--sidebar-current-width);
     width: calc(100% - var(--sidebar-current-width));
-    transition: left .25s ease, width .25s ease;
 }
 
 .sidebar-toggle {
