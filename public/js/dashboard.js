@@ -3249,7 +3249,7 @@ function renderUpaParticipantCharts() {
         });
     });
 
-    const ssmEntries = [...ssmCounts.entries()].filter(([, count]) => count > 0);
+    const ssmEntries = [...ssmCounts.entries()];
     const programEntries = [...ssmByProgram.values()].sort(
         (left, right) => right.count - left.count ||
             left.label.localeCompare(right.label, undefined, { numeric: true })
@@ -3278,6 +3278,13 @@ function renderUpaParticipantCharts() {
         const colors = chartColors(labels, "participants");
         const total = values.reduce((sum, value) => sum + value, 0);
         const isPie = definition.type === "doughnut";
+        if (isPie) {
+            labels.forEach((label, index) => {
+                if (label === "TIADA SSM") {
+                    colors[index] = "#94a3b8";
+                }
+            });
+        }
         const pieTotal = chartGrid.querySelector(
             `[data-upa-chart-total="${definition.id}"]`
         );
@@ -3288,7 +3295,12 @@ function renderUpaParticipantCharts() {
         );
         if (legend) {
             legend.replaceChildren();
-            definition.entries.forEach(([label, count], index) => {
+            definition.entries
+                .map((entry, index) => ({ entry, index }))
+                .filter(({ entry: [label, count] }) =>
+                    !isPie || (label === "ADA SSM" && count > 0)
+                )
+                .forEach(({ entry: [label, count], index }) => {
                 const item = document.createElement("div");
                 item.setAttribute("role", "listitem");
                 const legendItem = document.createElement("span");
