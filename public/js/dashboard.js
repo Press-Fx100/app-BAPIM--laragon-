@@ -2773,30 +2773,6 @@ function getParticipantProgramGroupName(program) {
         .trim();
 }
 
-function getProgramNameSimilarity(left, right) {
-    const first = left.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-    const second = right.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-    const longestLength = Math.max(first.length, second.length);
-    if (!longestLength) return 1;
-    if (Math.min(first.length, second.length) / longestLength < 0.7) return 0;
-
-    let previousRow = Array.from({ length: second.length + 1 }, (_, index) => index);
-    for (let firstIndex = 1; firstIndex <= first.length; firstIndex += 1) {
-        const currentRow = [firstIndex];
-        for (let secondIndex = 1; secondIndex <= second.length; secondIndex += 1) {
-            const substitutionCost = first[firstIndex - 1] === second[secondIndex - 1] ? 0 : 1;
-            currentRow[secondIndex] = Math.min(
-                currentRow[secondIndex - 1] + 1,
-                previousRow[secondIndex] + 1,
-                previousRow[secondIndex - 1] + substitutionCost
-            );
-        }
-        previousRow = currentRow;
-    }
-
-    return 1 - previousRow[second.length] / longestLength;
-}
-
 function getParticipantProgramChartEntries(columnIndex, includeAllGroups = false) {
     const drilldownKey = !includeAllGroups
         ? participantProgramDrilldown?.key || ""
@@ -2842,20 +2818,10 @@ function getParticipantProgramChartEntries(columnIndex, includeAllGroups = false
 
     const groups = new Map();
     programs.forEach(variant => {
-        let groupKey;
-        let group;
-        let bestSimilarity = 0.7;
-        groups.forEach((candidate, key) => {
-            const similarity = getProgramNameSimilarity(variant.normalizedName, candidate.normalizedName);
-            if (similarity >= bestSimilarity) {
-                bestSimilarity = similarity;
-                groupKey = key;
-                group = candidate;
-            }
-        });
+        const groupKey = variant.normalizedName || `program-${groups.size}`;
+        let group = groups.get(groupKey);
 
         if (!group) {
-            groupKey = variant.normalizedName || `program-${groups.size}`;
             group = {
                 label: getParticipantProgramGroupName(variant.label) || variant.label,
                 normalizedName: variant.normalizedName,
@@ -2920,9 +2886,7 @@ function getParticipantProgramChartEntries(columnIndex, includeAllGroups = false
     } else {
         entries = [...groups.entries()]
             .map(([key, group]) => [
-                group.variants.size === 1
-                    ? group.variants.values().next().value.label
-                    : group.label,
+                group.label,
                 group.participants.size,
                 key,
                 [...group.variants.values()]
@@ -3273,15 +3237,23 @@ function renderUpaParticipantCharts() {
             ? participant.programs
             : String(participant.programs ?? "").split(",");
         programs.map(program => String(program).trim()).filter(Boolean).forEach(program => {
-            ssmByProgram.set(program, (ssmByProgram.get(program) || 0) + 1);
+            const displayName = getParticipantProgramGroupName(program);
+            const normalizedName = displayName
+                .toLocaleLowerCase()
+                .replace(/[^\p{L}\p{N}]+/gu, " ")
+                .trim();
+            ssmByProgram.set(normalizedName, {
+                label: displayName,
+                count: (ssmByProgram.get(normalizedName)?.count || 0) + 1
+            });
         });
     });
 
     const ssmEntries = [...ssmCounts.entries()].filter(([, count]) => count > 0);
-    const programEntries = [...ssmByProgram.entries()].sort(
-        (left, right) => right[1] - left[1] ||
-            left[0].localeCompare(right[0], undefined, { numeric: true })
-    );
+    const programEntries = [...ssmByProgram.values()].sort(
+        (left, right) => right.count - left.count ||
+            left.label.localeCompare(right.label, undefined, { numeric: true })
+    ).map(entry => [entry.label, entry.count]);
     const definitions = [
         {
             id: "upaParticipantSsmChart",
