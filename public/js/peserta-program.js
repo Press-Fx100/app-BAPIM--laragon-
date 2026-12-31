@@ -104,6 +104,24 @@
     let datasetOptionsPromise = null;
     let selectedParticipantUnit = "BPA";
     let participantUnitSelectedByUser = false;
+    const participantUnitCodes = ["BPA", "UPP", "UAK", "UPU", "UPA", "ULK"];
+    const availableParticipantUnits = () => {
+        const permissions = window.appCurrentUser?.permissions || {};
+        const hasUnitPermissions = participantUnitCodes.some(unit =>
+            Object.prototype.hasOwnProperty.call(permissions, `bpaParticipants${unit}`)
+        );
+        if (!hasUnitPermissions) {
+            return permissions.participants?.access === true ? participantUnitCodes : [];
+        }
+        return participantUnitCodes.filter(unit =>
+            permissions[`bpaParticipants${unit}`]?.access === true
+        );
+    };
+    const preferredParticipantUnit = () => {
+        const available = availableParticipantUnits();
+        const assignedUnit = String(window.appCurrentUser?.unit ?? "").toUpperCase();
+        return available.includes(assignedUnit) ? assignedUnit : available[0] || "BPA";
+    };
     const searchableTextByRow = new WeakMap();
     const rowIndexByRow = new WeakMap();
     let visibleColumns = defaultVisibleColumns();
@@ -238,22 +256,23 @@
         filteredRows = [];
         columns = [...baseColumns];
         const userUnit = String(window.appCurrentUser?.unit ?? "").toUpperCase();
+        const participantUnits = availableParticipantUnits();
+        $("participantUnitSelector").querySelectorAll("[data-participant-unit]").forEach(card => {
+            card.hidden = !participantUnits.includes(card.dataset.participantUnit);
+        });
         isUlkUser = userUnit === "ULK";
         canViewUlkDetails = isUlkUser;
         isUpaUser = userUnit === "UPA";
         canViewUpaDetails = isUpaUser;
         canEditUpaDetails = isUpaUser;
-        selectedParticipantUnit = $("participantUnitSelector")
-            .querySelector(`[data-participant-unit="${userUnit}"]`)
-            ? userUnit
-            : "BPA";
+        selectedParticipantUnit = preferredParticipantUnit();
         const params = new URLSearchParams(window.location.search);
         const requestedUnit = String(params.get("unit") ?? "").trim().toUpperCase();
         const requestedUnitButton = requestedUnit
             ? $("participantUnitSelector")
                 .querySelector(`[data-participant-unit="${requestedUnit}"]`)
             : null;
-        if (requestedUnitButton) {
+        if (requestedUnitButton && !requestedUnitButton.hidden) {
             selectedParticipantUnit = requestedUnit;
             participantUnitSelectedByUser = true;
         }
@@ -543,11 +562,7 @@
             canViewUpaDetails = result.includeUpaFields === true;
             canEditUpaDetails = result.canEditUpaFields === true;
             if (!participantUnitSelectedByUser) {
-                const userUnit = String(window.appCurrentUser?.unit ?? "").toUpperCase();
-                const defaultUnit = $("participantUnitSelector")
-                    .querySelector(`[data-participant-unit="${userUnit}"]`)
-                    ? userUnit
-                    : isUlkUser ? "ULK" : "BPA";
+                const defaultUnit = preferredParticipantUnit();
                 if (selectedParticipantUnit !== defaultUnit) {
                     selectedParticipantUnit = defaultUnit;
                     updateParticipantUnitSelection();
@@ -983,6 +998,9 @@
                 String(card.dataset.participantUnit === selectedParticipantUnit)
             );
         });
+        if (typeof window.applyAppPermissions === "function") {
+            window.applyAppPermissions();
+        }
     }
 
     function updateParticipantTableColumns() {

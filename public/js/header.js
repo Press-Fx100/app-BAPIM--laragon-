@@ -19,6 +19,9 @@ function canAccessAppPage(page) {
         return canAccessAppPage("recipients")
             || canAccessAppPage("usahawan10k");
     }
+    if (page === "participants" && user.permissions?.bpaParticipants) {
+        return user.permissions.bpaParticipants.access === true;
+    }
     return user.permissions?.[page]?.access === true;
 }
 
@@ -32,6 +35,20 @@ function canEditAppPage(page) {
         )?.dataset.recipientParticipantView;
         if (activeView) return canEditAppPage(activeView);
         return ["recipients", "usahawan10k"].some(canEditAppPage);
+    }
+    if (page === "participants" && user.permissions?.bpaParticipants) {
+        const unitPermissions = ["BPA", "UPP", "UAK", "UPU", "UPA", "ULK"]
+            .map(unit => user.permissions[`bpaParticipants${unit}`])
+            .filter(permission => permission?.access === true);
+        const selectedUnit = document.querySelector(
+            "#participantUnitSelector [data-participant-unit][aria-pressed='true']"
+        )?.dataset.participantUnit;
+        if (selectedUnit && selectedUnit !== "BPA") {
+            const permission = user.permissions[`bpaParticipants${selectedUnit}`];
+            return permission?.access === true && permission.edit === true;
+        }
+        return unitPermissions.length > 0
+            && unitPermissions.every(permission => permission.edit === true);
     }
     return canAccessAppPage(page) && user.permissions?.[page]?.edit === true;
 }

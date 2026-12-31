@@ -79,6 +79,19 @@ function initializeUserManagement() {
                     action: "Boleh sunting program"
                 }))
             ]
+        },
+        {
+            key: "bpaParticipants",
+            label: "Peserta Program",
+            children: [
+                { key: "bpaParticipantsBPA", label: "BPA Peserta Program", editable: true, action: "Boleh sunting rekod peserta" },
+                ...bpaUnits.map(unit => ({
+                    key: `bpaParticipants${unit.code}`,
+                    label: `${unit.code} Peserta Program`,
+                    editable: true,
+                    action: "Boleh sunting rekod peserta"
+                }))
+            ]
         }
     ];
     const bpaPageDefinitions = [
@@ -103,7 +116,7 @@ function initializeUserManagement() {
                 },
                 {
                     label: "Peserta Program",
-                    children: bapimPageDefinitions.filter(page => page.key === "participants")
+                    children: bpaAccessSections[2].children
                 },
                 {
                     label: "Set Data",
@@ -235,8 +248,9 @@ function initializeUserManagement() {
                     child.editable
                     && (editable || (
                         unitCode !== ""
-                        && section.key === "bpaPrograms"
-                        && child.key === `bpaPrograms${unitCode}`
+                        && ["bpaPrograms", "bpaParticipants"].some(sectionKey =>
+                            section.key === sectionKey && child.key === `${sectionKey}${unitCode}`
+                        )
                     ))
                 );
             });
@@ -262,7 +276,11 @@ function initializeUserManagement() {
             bpaAccessSections[0].children.forEach(page => {
                 permissions[page.key] = { access: false, edit: false };
             });
+            bpaAccessSections[2].children.forEach(page => {
+                permissions[page.key] = { access: false, edit: false };
+            });
             permissions.bpaDashboard = { access: false, edit: false };
+            permissions.bpaParticipants = { access: false, edit: false };
             permissions.bpa = {
                 access: bpaPageDefinitions.some(page => permissions[page.key]?.access),
                 edit: false
@@ -328,18 +346,22 @@ function initializeUserManagement() {
     function deriveAccessLevel(permissions, requestedLevel, unit = unitInput.value) {
         if (requestedLevel === 0) return 0;
         if (permissions.manageUsers.access) return 1;
-        const unitProgramKey = `bpaPrograms${String(unit || "").toUpperCase()}`;
-        const hasOnlyAssignedUnitProgramEdit = bpaUnits.some(item => item.code === String(unit || "").toUpperCase())
-            && permissions[unitProgramKey]?.access
-            && permissions[unitProgramKey]?.edit
+        const unitCode = String(unit || "").toUpperCase();
+        const assignedUnitEditKeys = bpaUnits.some(item => item.code === unitCode)
+            ? [`bpaPrograms${unitCode}`, `bpaParticipants${unitCode}`]
+            : [];
+        const assignedUnitEditCount = assignedUnitEditKeys.filter(key =>
+            permissions[key]?.access && permissions[key]?.edit
+        ).length;
+        const hasOnlyAssignedUnitEdit = assignedUnitEditCount === 1
             && !pageDefinitions.some(page =>
                 page.key !== "account"
                 && page.editable
-                && page.key !== unitProgramKey
+                && !assignedUnitEditKeys.includes(page.key)
                 && permissions[page.key].access
                 && permissions[page.key].edit
             );
-        if (requestedLevel === 3 && hasOnlyAssignedUnitProgramEdit) return 3;
+        if (requestedLevel === 3 && hasOnlyAssignedUnitEdit) return 3;
         if (pageDefinitions.some(page =>
             page.key !== "account"
             && page.editable
@@ -1116,7 +1138,9 @@ function initializeUserManagement() {
                         const assignedUnitCode = String(accessTarget?.unit || unitInput.value || "").toUpperCase();
                         const canConfigureEdit =
                             level > 0 && level <= 2
-                            || (level === 3 && child.key === `bpaPrograms${assignedUnitCode}`);
+                            || (level === 3 && ["bpaPrograms", "bpaParticipants"].some(section =>
+                                child.key === `${section}${assignedUnitCode}`
+                            ));
                         actionSwitch.disabled = !checkbox.checked || !canConfigureEdit;
                     }
                 });
@@ -1366,11 +1390,20 @@ function initializeUserManagement() {
                 draftPermissions[`bpaPrograms${lastSelectedUnitCode}`].access = false;
                 draftPermissions[`bpaPrograms${lastSelectedUnitCode}`].edit = false;
             }
+            const participantAccessUnits = bpaUnits.filter(unit =>
+                draftPermissions[`bpaParticipants${unit.code}`].access
+            );
+            if (participantAccessUnits.length === 1 && participantAccessUnits[0].code === lastSelectedUnitCode) {
+                draftPermissions[`bpaParticipants${lastSelectedUnitCode}`].access = false;
+                draftPermissions[`bpaParticipants${lastSelectedUnitCode}`].edit = false;
+            }
         }
         if (bpaUnits.some(unit => unit.code === unitCode)) {
             if (level !== 2) draftPermissions[`bpaDashboard${unitCode}`].access = true;
             draftPermissions[`bpaPrograms${unitCode}`].access = true;
             if (editingUser) draftPermissions[`bpaPrograms${unitCode}`].edit = true;
+            draftPermissions[`bpaParticipants${unitCode}`].access = true;
+            if (level <= 2) draftPermissions[`bpaParticipants${unitCode}`].edit = true;
         }
         syncBpaPermissionParents();
         lastSelectedUnitCode = unitCode;

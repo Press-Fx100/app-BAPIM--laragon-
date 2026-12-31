@@ -150,6 +150,13 @@ function defaultPagePermissions(int $accessLevel, string $unit = ''): array
         'bpaProgramsUPU' => ['access' => $accessLevel <= 1 || $unit === 'UPU', 'edit' => $editable || $unit === 'UPU'],
         'bpaProgramsUPA' => ['access' => $accessLevel <= 1 || $unit === 'UPA', 'edit' => $editable || $unit === 'UPA'],
         'bpaProgramsULK' => ['access' => $accessLevel <= 1 || $unit === 'ULK', 'edit' => $editable || $unit === 'ULK'],
+        'bpaParticipants' => ['access' => false, 'edit' => false],
+        'bpaParticipantsBPA' => ['access' => $accessLevel <= 1, 'edit' => $editable || $unit === 'BPA'],
+        'bpaParticipantsUPP' => ['access' => $accessLevel <= 1 || $unit === 'UPP', 'edit' => $editable || $unit === 'UPP'],
+        'bpaParticipantsUAK' => ['access' => $accessLevel <= 1 || $unit === 'UAK', 'edit' => $editable || $unit === 'UAK'],
+        'bpaParticipantsUPU' => ['access' => $accessLevel <= 1 || $unit === 'UPU', 'edit' => $editable || $unit === 'UPU'],
+        'bpaParticipantsUPA' => ['access' => $accessLevel <= 1 || $unit === 'UPA', 'edit' => $editable || $unit === 'UPA'],
+        'bpaParticipantsULK' => ['access' => $accessLevel <= 1 || $unit === 'ULK', 'edit' => $editable || $unit === 'ULK'],
         'manageUsers' => ['access' => $accessLevel <= 1, 'edit' => $accessLevel <= 1],
     ];
     $permissions['bpaDashboard']['access'] = $permissions['bpaDashboardBPA']['access']
@@ -164,11 +171,18 @@ function defaultPagePermissions(int $accessLevel, string $unit = ''): array
         || $permissions['bpaProgramsUPU']['access']
         || $permissions['bpaProgramsUPA']['access']
         || $permissions['bpaProgramsULK']['access'];
+    $permissions['bpaParticipants']['access'] = $permissions['bpaParticipantsBPA']['access']
+        || $permissions['bpaParticipantsUPP']['access']
+        || $permissions['bpaParticipantsUAK']['access']
+        || $permissions['bpaParticipantsUPU']['access']
+        || $permissions['bpaParticipantsUPA']['access']
+        || $permissions['bpaParticipantsULK']['access'];
     $permissions['bpa']['access'] = $permissions['bpaDashboard']['access']
         || $permissions['bpaBudget']['access']
         || $permissions['bpaSku']['access']
         || $permissions['bpaAgensi']['access']
-        || $permissions['bpaPrograms']['access'];
+        || $permissions['bpaPrograms']['access']
+        || $permissions['bpaParticipants']['access'];
     return $permissions;
 }
 
@@ -251,6 +265,21 @@ function userPagePermissions(array $user): array
                 }
             }
         }
+        $hasUnitParticipantPermissions = false;
+        foreach (['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'] as $unitCode) {
+            $child = 'bpaParticipants' . $unitCode;
+            $hasUnitParticipantPermissions = $hasUnitParticipantPermissions
+                || is_array($stored[$child] ?? null);
+        }
+        foreach (['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'] as $unitCode) {
+            $child = 'bpaParticipants' . $unitCode;
+            if (!$hasUnitParticipantPermissions) {
+                $permissions[$child]['access'] = $permissions['participants']['access'];
+                $permissions[$child]['edit'] = $permissions['participants']['edit'];
+            } elseif (!is_array($stored['bpaParticipants' . $unitCode] ?? null)) {
+                $permissions[$child] = ['access' => false, 'edit' => false];
+            }
+        }
     }
     foreach (['bpaDashboard', 'bpaPrograms'] as $section) {
         $permissions[$section]['access'] = false;
@@ -262,13 +291,19 @@ function userPagePermissions(array $user): array
                 || $permissions[$section . $unitCode]['access'];
         }
     }
+    $permissions['bpaParticipants']['access'] = false;
+    foreach (['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'] as $unitCode) {
+        $permissions['bpaParticipants']['access'] = $permissions['bpaParticipants']['access']
+            || $permissions['bpaParticipants' . $unitCode]['access'];
+    }
     $permissions['account']['access'] = true;
     $permissions['account']['edit'] = true;
     $permissions['bpa']['access'] = $permissions['bpaDashboard']['access']
         || $permissions['bpaBudget']['access']
         || $permissions['bpaSku']['access']
         || $permissions['bpaAgensi']['access']
-        || $permissions['bpaPrograms']['access'];
+        || $permissions['bpaPrograms']['access']
+        || $permissions['bpaParticipants']['access'];
     $permissions['manageUsers']['edit'] = $permissions['manageUsers']['access'];
     return $permissions;
 }
@@ -357,13 +392,48 @@ function normalizeSubmittedPagePermissions(
                 || $normalized[$section . $unitCode]['access'];
         }
     }
+    $hasUnitParticipantPermissions = false;
+    foreach (['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'] as $unitCode) {
+        $child = 'bpaParticipants' . $unitCode;
+        $hasUnitParticipantPermissions = $hasUnitParticipantPermissions
+            || (is_array($submitted) && is_array($submitted[$child] ?? null))
+            || is_array($fallback[$child] ?? null);
+    }
+    if (!$hasUnitParticipantPermissions) {
+        $legacy = is_array($submitted) && is_array($submitted['participants'] ?? null)
+            ? $submitted['participants']
+            : ($fallback['participants'] ?? []);
+        foreach (['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'] as $unitCode) {
+            $child = 'bpaParticipants' . $unitCode;
+            $normalized[$child]['access'] = filter_var(
+                $legacy['access'] ?? $defaults['participants']['access'],
+                FILTER_VALIDATE_BOOLEAN
+            );
+            $normalized[$child]['edit'] = $normalized[$child]['access']
+                && filter_var($legacy['edit'] ?? $defaults['participants']['edit'], FILTER_VALIDATE_BOOLEAN);
+        }
+    } else {
+        foreach (['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'] as $unitCode) {
+            $child = 'bpaParticipants' . $unitCode;
+            if (!(is_array($submitted) && is_array($submitted[$child] ?? null))
+                && !is_array($fallback[$child] ?? null)) {
+                $normalized[$child] = ['access' => false, 'edit' => false];
+            }
+        }
+    }
+    $normalized['bpaParticipants']['access'] = false;
+    foreach (['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'] as $unitCode) {
+        $normalized['bpaParticipants']['access'] = $normalized['bpaParticipants']['access']
+            || $normalized['bpaParticipants' . $unitCode]['access'];
+    }
     $normalized['account']['access'] = true;
     $normalized['account']['edit'] = true;
     $normalized['bpa']['access'] = $normalized['bpaDashboard']['access']
         || $normalized['bpaBudget']['access']
         || $normalized['bpaSku']['access']
         || $normalized['bpaAgensi']['access']
-        || $normalized['bpaPrograms']['access'];
+        || $normalized['bpaPrograms']['access']
+        || $normalized['bpaParticipants']['access'];
     return $normalized;
 }
 
@@ -376,24 +446,27 @@ function deriveAccessLevelFromPermissions(array $permissions, int $requestedLeve
         return 1;
     }
     $unitCode = strtoupper(trim($unit));
-    $unitProgramKey = 'bpaPrograms' . $unitCode;
-    $hasOnlyAssignedUnitProgramEdit = in_array($unitCode, ['UPP', 'UAK', 'UPU', 'UPA', 'ULK'], true)
-        && !empty($permissions[$unitProgramKey]['access'])
-        && !empty($permissions[$unitProgramKey]['edit']);
-    if ($hasOnlyAssignedUnitProgramEdit) {
+    $assignedUnitEditKeys = in_array($unitCode, ['UPP', 'UAK', 'UPU', 'UPA', 'ULK'], true)
+        ? ['bpaPrograms' . $unitCode, 'bpaParticipants' . $unitCode]
+        : [];
+    $hasOnlyAssignedUnitEdit = count(array_filter(
+        $assignedUnitEditKeys,
+        static fn(string $key): bool => !empty($permissions[$key]['access']) && !empty($permissions[$key]['edit'])
+    )) === 1;
+    if ($hasOnlyAssignedUnitEdit) {
         foreach (defaultPagePermissions(2) as $page => $default) {
             if ($page !== 'manageUsers'
                 && $page !== 'account'
-                && $page !== $unitProgramKey
+                && !in_array($page, $assignedUnitEditKeys, true)
                 && $default['edit']
                 && !empty($permissions[$page]['access'])
                 && !empty($permissions[$page]['edit'])) {
-                $hasOnlyAssignedUnitProgramEdit = false;
+                $hasOnlyAssignedUnitEdit = false;
                 break;
             }
         }
     }
-    if ($requestedLevel === 3 && $hasOnlyAssignedUnitProgramEdit) {
+    if ($requestedLevel === 3 && $hasOnlyAssignedUnitEdit) {
         return 3;
     }
     foreach (defaultPagePermissions(2) as $page => $default) {
@@ -411,11 +484,59 @@ function deriveAccessLevelFromPermissions(array $permissions, int $requestedLeve
 function canAccessUserPage(array $user, string $page): bool
 {
     $permissions = userPagePermissions($user);
+    if ($page === 'participants' && hasUnitParticipantPermissions($user)) {
+        return (bool)($permissions['bpaParticipants']['access'] ?? false);
+    }
     if ($page === 'recipientParticipants') {
         return (bool)($permissions['recipients']['access'] ?? false)
             || (bool)($permissions['usahawan10k']['access'] ?? false);
     }
     return (bool)($permissions[$page]['access'] ?? false);
+}
+
+function hasUnitParticipantPermissions(array $user): bool
+{
+    $stored = json_decode((string)($user['page_permissions'] ?? ''), true);
+    if (!is_array($stored)) {
+        return false;
+    }
+    foreach (['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'] as $unit) {
+        if (is_array($stored['bpaParticipants' . $unit] ?? null)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function participantRecordUnitScope(array $user): ?array
+{
+    if (hasUnitParticipantPermissions($user)) {
+        $units = [];
+        foreach (['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'] as $unit) {
+            if (canAccessUserPage($user, 'bpaParticipants' . $unit)) {
+                $units[] = $unit;
+            }
+        }
+        return $units;
+    }
+    return dashboardRecordUnitScope($user, 'participants');
+}
+
+function canEditParticipantUnit(array $user, string $unit): bool
+{
+    $unit = strtoupper(trim($unit));
+    if (!in_array($unit, ['BPA', 'UPP', 'UAK', 'UPU', 'UPA', 'ULK'], true)) {
+        return !hasUnitParticipantPermissions($user)
+            && canAccessUserPage($user, 'participants')
+            && !empty(userPagePermissions($user)['participants']['edit']);
+    }
+    if (hasUnitParticipantPermissions($user)) {
+        $permission = userPagePermissions($user)['bpaParticipants' . $unit] ?? [];
+        return !empty($permission['access']) && !empty($permission['edit']);
+    }
+    $permissions = userPagePermissions($user);
+    return !empty($permissions['participants']['access'])
+        && !empty($permissions['participants']['edit']);
 }
 
 function dashboardRecordUnitScope(array $user, string $recordPage): ?array
@@ -1816,7 +1937,8 @@ function editMappedRecord(
     bool $participant,
     bool $delete,
     string $userUnit = '',
-    bool $canEditUpaDetails = false
+    bool $canEditUpaDetails = false,
+    ?array $participantPermissionUser = null
 ): void
 {
     $record = is_array($payload['record'] ?? null) ? $payload['record'] : $payload;
@@ -1953,6 +2075,17 @@ function editMappedRecord(
         $rows = $statement->fetchAll();
         if ($rows === []) {
             jsonResponse(['success' => false, 'error' => 'Participant record not found.'], 404);
+        }
+        if ($participantPermissionUser !== null) {
+            foreach ($rows as $row) {
+                $unit = strtoupper(trim((string)($row['unit_incharge'] ?? '')));
+                if ($unit === '') {
+                    $unit = strtoupper(trim((string)($row['unit'] ?? '')));
+                }
+                if (!canEditParticipantUnit($participantPermissionUser, $unit)) {
+                    jsonResponse(['success' => false, 'error' => 'You do not have permission to edit participant records for this unit.'], 403);
+                }
+            }
         }
         if (
             $explicitUlkChanges !== []
@@ -2882,10 +3015,29 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
 
     if ($path === '/api/datasets' && $method === 'GET') {
         $user = requireApiUser($pdo);
-        if (!canAccessUserPage($user, 'upload') && !canAccessUserPage($user, 'dashboard')) {
+        if (canAccessUserPage($user, 'upload') || canAccessUserPage($user, 'dashboard')) {
+            jsonResponse($pdo->query('SELECT id, name, filename, row_count, column_count, file_size, version, created_at, updated_at, remote_version, last_synced_at, sync_status, dataset_type, unit_incharge FROM datasets ORDER BY updated_at DESC')->fetchAll());
+        }
+        if (!canAccessUserPage($user, 'participants')) {
             jsonResponse(['success' => false, 'error' => 'You do not have permission to view datasets.'], 403);
         }
-        jsonResponse($pdo->query('SELECT id, name, filename, row_count, column_count, file_size, version, created_at, updated_at, remote_version, last_synced_at, sync_status, dataset_type, unit_incharge FROM datasets ORDER BY updated_at DESC')->fetchAll());
+        $unitScope = participantRecordUnitScope($user);
+        $unitScopeSql = '';
+        $parameters = [];
+        if ($unitScope !== null) {
+            if ($unitScope === []) {
+                jsonResponse(['success' => false, 'error' => 'You do not have permission to view participant datasets.'], 403);
+            }
+            $unitScopeSql = ' AND UPPER(TRIM(unit_incharge)) IN (' .
+                implode(',', array_fill(0, count($unitScope), '?')) . ')';
+            $parameters = $unitScope;
+        }
+        $statement = $pdo->prepare(
+            "SELECT id, name, filename, row_count, column_count, file_size, version, created_at, updated_at, remote_version, last_synced_at, sync_status, dataset_type, unit_incharge FROM datasets WHERE LOWER(dataset_type) = 'peserta'" .
+            $unitScopeSql . ' ORDER BY updated_at DESC'
+        );
+        $statement->execute($parameters);
+        jsonResponse($statement->fetchAll());
     }
     if (preg_match('#^/api/datasets/(\d+)(?:/columns)?$#', $path, $matches) && $method === 'GET') {
         requirePageCapability($pdo, 'dataset');
@@ -2911,7 +3063,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         jsonResponse($summary);
     }
     if ($path === '/api/peserta-program' && $method === 'GET') {
-        $dashboardUnitScope = dashboardRecordUnitScope($user, 'participants');
+        $dashboardUnitScope = participantRecordUnitScope($user);
         if ($dashboardUnitScope === []) {
             jsonResponse(['success' => false, 'error' => 'You do not have permission to view participant records.'], 403);
         }
@@ -2923,7 +3075,7 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         )) {
             jsonResponse(['success' => false, 'error' => 'Invalid participant unit.'], 422);
         }
-        if ($requestedUnit !== '' && $requestedUnit !== 'BPA') {
+        if ($requestedUnit !== '' && ($requestedUnit !== 'BPA' || $dashboardUnitScope !== null)) {
             if ($dashboardUnitScope !== null && !in_array($requestedUnit, $dashboardUnitScope, true)) {
                 jsonResponse(['success' => false, 'error' => 'You do not have permission to view participant records for this unit.'], 403);
             }
@@ -2937,7 +3089,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
         $includeUpaApiFields = $isUpaUser ||
             $requestedUnit === 'UPA' ||
             ($dashboardUnitScope !== null && in_array('UPA', $dashboardUnitScope, true));
-        $canEditUpaFields = canAccessUserPage($user, 'bpaDashboardUPA');
+        $canEditUpaFields = hasUnitParticipantPermissions($user)
+            ? canEditParticipantUnit($user, 'UPA')
+            : canAccessUserPage($user, 'bpaDashboardUPA');
         $ulkApiFields = $includeUlkApiFields ? participantUlkDetailApiFields() : [];
         $ulkSelect = '';
         foreach ($ulkApiFields as $apiKey => $column) {
@@ -3392,7 +3546,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
 
     if (preg_match('#^/api/(peserta-program|penerima-bantuan)/records$#', $path, $matches) && in_array($method, ['POST', 'PUT', 'DELETE'], true)) {
         $participant = $matches[1] === 'peserta-program';
-        $account = requirePageCapability($pdo, $participant ? 'participants' : 'recipients', true);
+        $account = $participant
+            ? requireApiUser($pdo)
+            : requirePageCapability($pdo, 'recipients', true);
         if ($method === 'POST') {
             $datasetId = filter_var($payload['datasetId'] ?? null, FILTER_VALIDATE_INT);
             $dataset = $datasetId ? datasetById($pdo, (int)$datasetId) : null;
@@ -3404,6 +3560,12 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             $isParticipantDataset = in_array('NAMA', $headers, true) && in_array('KAD PENGENALAN', $headers, true) && in_array('PROGRAM', $headers, true);
             if ($participant !== $isParticipantDataset) {
                 jsonResponse(['success' => false, 'error' => 'Selected file does not match this page.'], 400);
+            }
+            if ($participant && !canEditParticipantUnit(
+                $account,
+                strtoupper(trim((string)($dataset['unit_incharge'] ?? '')))
+            )) {
+                jsonResponse(['success' => false, 'error' => 'You do not have permission to edit participant records for this unit.'], 403);
             }
             $changes = is_array($payload['changes'] ?? null) ? $payload['changes'] : [];
             $ulkDetailsToInsert = null;
@@ -3426,7 +3588,9 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
                 }
                 $hasUpaFieldChanges = array_key_exists('upaSsm', $changes);
                 $isUpaDataset = strtoupper(trim((string)($dataset['unit_incharge'] ?? ''))) === 'UPA';
-                $canEditUpaDetails = canAccessUserPage($account, 'bpaDashboardUPA');
+                $canEditUpaDetails = hasUnitParticipantPermissions($account)
+                    ? canEditParticipantUnit($account, 'UPA')
+                    : canAccessUserPage($account, 'bpaDashboardUPA');
                 if ($hasUpaFieldChanges && !$canEditUpaDetails) {
                     jsonResponse(['success' => false, 'error' => 'You do not have permission to add UPA participant details.'], 403);
                 }
@@ -3551,7 +3715,10 @@ function runApi(PDO $pdo, string $path, string $method, string $storageDirectory
             $participant,
             $method === 'DELETE',
             (string)($account['unit'] ?? ''),
-            canAccessUserPage($account, 'bpaDashboardUPA')
+            hasUnitParticipantPermissions($account)
+                ? canEditParticipantUnit($account, 'UPA')
+                : canAccessUserPage($account, 'bpaDashboardUPA'),
+            $participant ? $account : null
         );
     }
     if (preg_match('#^/api/upload/datasets/(\d+)/metadata$#', $path, $matches) && $method === 'PUT') {
